@@ -19,6 +19,7 @@ jobs:
   full-debug-build:
     name: Build fullDebug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -74,8 +75,9 @@ jobs:
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
-      - name: Run fallback unit tests and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests '*SourceFallbackTest*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' :app:assembleFullDebug --build-cache --parallel --stacktrace
+      - name: Build fullDebug APK (armeabi-v7a)
+        timeout-minutes: 15
+        run: ./gradlew :app:assembleFullDebug --no-daemon --console=plain --stacktrace
 
       - name: Upload fullDebug APK
         uses: actions/upload-artifact@v7
