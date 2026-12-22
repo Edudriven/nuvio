@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val SOURCE_FALLBACK_POLL_COUNT = 30
+private const val SOURCE_FALLBACK_POLL_COUNT = 120
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
 
 /**

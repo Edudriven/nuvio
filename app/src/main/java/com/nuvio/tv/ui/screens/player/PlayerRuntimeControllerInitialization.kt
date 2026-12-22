@@ -1757,6 +1757,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                             retryCurrentStreamFromStartAfter416()
                             return
                         }
+                        if (responseCode == 404 || responseCode == 403 || responseCode == 410) {
+                            if (tryFallbackToNextSourceAfterError(detailedError)) {
+                                return
+                            }
+                        }
 
                         if (tryParsingErrorProbeFallback(
                             error = error,

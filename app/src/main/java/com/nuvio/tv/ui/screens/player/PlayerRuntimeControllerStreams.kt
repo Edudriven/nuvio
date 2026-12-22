@@ -899,7 +899,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
-    streamRepository.setLocalPluginSearchPaused(true)
+    streamRepository.setLocalPluginSearchPaused(false)
     if (openExternalStreamInBrowser(stream = stream, fromEpisodePanel = false)) {
         return
     }
@@ -1883,7 +1883,7 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     nextEpisodeAutoPlayJob = null
     stillWatchingPromptJob?.cancel()
     stillWatchingPromptJob = null
-    streamRepository.setLocalPluginSearchPaused(true)
+    streamRepository.setLocalPluginSearchPaused(false)
     flushPlaybackSnapshotForSwitchOrExit()
 
     val targetVideo = forcedTargetVideo
