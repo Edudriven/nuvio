@@ -75,14 +75,14 @@ jobs:
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
-      - name: Build fullDebug APK (armeabi-v7a)
+      - name: Build fullRelease APK (armeabi-v7a)
         timeout-minutes: 15
-        run: ./gradlew :app:assembleFullDebug --no-daemon --console=plain --stacktrace
+        run: ./gradlew :app:assembleFullRelease --no-daemon --console=plain --stacktrace
 
-      - name: Upload fullDebug APK
+      - name: Upload fullRelease APK
         uses: actions/upload-artifact@v7
         with:
-          name: app-full-armeabi-v7a-debug
-          path: app/build/outputs/apk/full/debug/app-full-armeabi-v7a-debug.apk
+          name: app-full-armeabi-v7a-release
+          path: app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk
           if-no-files-found: error
           retention-days: 7
