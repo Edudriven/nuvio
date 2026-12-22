@@ -74,7 +74,7 @@ internal fun PlayerRuntimeController.showErrorUnlessSourceFallback(errorMessage:
  */
 internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMessage: String): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
-    if (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled) return false
+    if (!streamAutoPlayFallbackActive) return false
     val failedUrl = currentStreamUrl
     if (failedUrl.isBlank() || failedUrl.startsWith("torrent://")) return false
     val videoId = currentVideoId ?: contentId ?: return false
