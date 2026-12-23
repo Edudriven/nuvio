@@ -180,31 +180,7 @@ fun SearchScreen(
     val didRestoreSearchFocus = remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
-    var wasSearchFieldFocused by remember { mutableStateOf(false) }
     var lastExplicitNavigationOutOfInputAtMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
-    LaunchedEffect(inputRowHasFocus, isSearchFieldFocused) {
-        if (isSearchFieldFocused) {
-            wasSearchFieldFocused = true
-        } else if (!inputRowHasFocus && wasSearchFieldFocused) {
-            wasSearchFieldFocused = false
-            val explicitNavigation = SystemClock.uptimeMillis() - lastExplicitNavigationOutOfInputAtMs <= 400L
-            if (
-                isScreenActive &&
-                !explicitNavigation &&
-                !suppressSearchFieldFocusForRecentSubmit &&
-                !focusResults &&
-                pendingFocusMoveToResultsQuery == null
-            ) {
-                repeat(2) { withFrameNanos { } }
-                if (!inputRowHasFocus && isScreenActive && !suppressSearchFieldFocusForRecentSubmit) {
-                    runCatching { searchFocusRequester.requestFocus() }
-                    keyboardController?.hide()
-                }
-            }
-        } else if (!inputRowHasFocus) {
-            wasSearchFieldFocused = false
-        }
-    }
     // Latches the Back-to-field step until the user navigates, types or submits. Focus alone cannot
     // lift it: closing the Fire TV keyboard moves focus into the recent searches with no key press,
     // which would otherwise re-enable this handler.
@@ -607,6 +583,31 @@ fun SearchScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    var wasSearchFieldFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(inputRowHasFocus, isSearchFieldFocused) {
+        if (isSearchFieldFocused) {
+            wasSearchFieldFocused = true
+        } else if (!inputRowHasFocus && wasSearchFieldFocused) {
+            wasSearchFieldFocused = false
+            val explicitNavigation = SystemClock.uptimeMillis() - lastExplicitNavigationOutOfInputAtMs <= 400L
+            if (
+                isScreenActive &&
+                !explicitNavigation &&
+                !suppressSearchFieldFocusForRecentSubmit &&
+                !focusResults &&
+                pendingFocusMoveToResultsQuery == null
+            ) {
+                repeat(2) { withFrameNanos { } }
+                if (!inputRowHasFocus && isScreenActive && !suppressSearchFieldFocusForRecentSubmit) {
+                    runCatching { searchFocusRequester.requestFocus() }
+                    keyboardController?.hide()
+                }
+            }
+        } else if (!inputRowHasFocus) {
+            wasSearchFieldFocused = false
         }
     }
 
