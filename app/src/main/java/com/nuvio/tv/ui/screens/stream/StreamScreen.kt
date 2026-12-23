@@ -977,6 +977,17 @@ private fun RightStreamSection(
                     }
                 }
 
+                val totalSources = sourceChips.size
+                val completedSources = sourceChips.count { it.status != SourceChipStatus.LOADING }
+                if (totalSources > 0 && completedSources < totalSources) {
+                    Text(
+                        text = "Searching sources ($completedSources/$totalSources)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NuvioTheme.colors.TextSecondary,
+                        modifier = Modifier.padding(bottom = NuvioTheme.spacing.xs)
+                    )
+                }
+
                 // Addon filter chips
                 Box(modifier = Modifier.height(NuvioTheme.spacing.huge)) {
                     androidx.compose.animation.AnimatedVisibility(
