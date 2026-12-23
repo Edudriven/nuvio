@@ -456,9 +456,19 @@ fun SearchScreen(
         pendingFocusMoveHadExistingSearchRows = false
         viewModel.onEvent(SearchEvent.ClearQuery)
     }
+    var suppressSearchFieldFocusForRecentSubmit by remember { mutableStateOf(false) }
+    LaunchedEffect(suppressSearchFieldFocusForRecentSubmit) {
+        if (suppressSearchFieldFocusForRecentSubmit) {
+            delay(1_200L)
+            suppressSearchFieldFocusForRecentSubmit = false
+        }
+    }
     val submitRecentSearch: (String) -> Unit = { recentQuery ->
         val trimmedRecentQuery = recentQuery.trim()
         if (trimmedRecentQuery.isNotEmpty()) {
+            suppressSearchFieldFocusForRecentSubmit = true
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
             viewModel.onEvent(SearchEvent.QueryChanged(trimmedRecentQuery))
             submitCurrentQuery(trimmedRecentQuery)
         }
@@ -688,7 +698,8 @@ fun SearchScreen(
                     showDiscoverButton = uiState.discoverLocation == DiscoverLocation.IN_SEARCH,
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
-                    isScreenActive = isScreenActive
+                    isScreenActive = isScreenActive,
+                    isSearchFieldFocusable = isScreenActive && !suppressSearchFieldFocusForRecentSubmit
                 )
             }
 
@@ -1213,7 +1224,8 @@ private fun SearchInputField(
     showDiscoverButton: Boolean,
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
-    isScreenActive: Boolean = true
+    isScreenActive: Boolean = true,
+    isSearchFieldFocusable: Boolean = isScreenActive
 ) {
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
     var isVoiceButtonFocused by remember { mutableStateOf(false) }
@@ -1387,7 +1399,7 @@ private fun SearchInputField(
                 .weight(1f)
                 .focusRequester(searchFocusRequester)
                 .focusProperties {
-                    canFocus = isScreenActive
+                    canFocus = isSearchFieldFocusable
                 }
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) focusGainedAtMs = SystemClock.uptimeMillis()
