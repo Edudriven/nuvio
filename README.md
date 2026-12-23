@@ -8,6 +8,10 @@
     Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.
   </p>
 
+  Forked from [NuvioMedia/NuvioTV](https://github.com/NuvioMedia/NuvioTV)
+
+  <br /><br />
+
   [![Download](https://img.shields.io/badge/Download-Latest%20Release-blue?style=for-the-badge&logo=github)](https://github.com/Edudriven/nuvio/releases/latest)
 
 </div>
