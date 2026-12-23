@@ -57,13 +57,15 @@ jobs:
           run_url = f"{server}/{repo}/actions/runs/{run_id}"
           payload = {
               "embeds": [{
-                  "title": "NuvioTV Release STARTED",
+                  "title": "Nuvio TV — Release STARTED",
                   "url": run_url,
                   "color": 3447003,
                   "fields": [
+                      {"name": "App", "value": "Nuvio TV", "inline": True},
                       {"name": "Repository", "value": repo, "inline": True},
                       {"name": "Branch", "value": ref, "inline": True},
                       {"name": "Mode", "value": mode or "unknown", "inline": True},
+                      {"name": "Build Logs", "value": f"[View Run Logs]({run_url})", "inline": False},
                   ],
               }]
           }
@@ -326,13 +328,15 @@ jobs:
           color = 3066993 if status == "success" else 15158332
           payload = {
               "embeds": [{
-                  "title": f"NuvioTV Release {status.upper()}",
+                  "title": f"Nuvio TV — Release {status.upper()}",
                   "url": run_url,
                   "color": color,
                   "fields": [
+                      {"name": "App", "value": "Nuvio TV", "inline": True},
                       {"name": "Repository", "value": repo, "inline": True},
                       {"name": "Tag", "value": tag or "dry-run", "inline": True},
                       {"name": "Mode", "value": mode or "unknown", "inline": True},
+                      {"name": "Build Logs", "value": f"[View Run Logs]({run_url})", "inline": False},
                   ],
               }]
           }

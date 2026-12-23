@@ -105,16 +105,29 @@ class AvatarRepository @Inject constructor(
     }
 
     private suspend fun fetchStandardAvatarCatalog(): List<AvatarCatalogItem> {
-        val response = postgrest.rpc("get_avatar_catalog")
-        val remote = response.decodeList<SupabaseAvatarCatalogItem>()
-        standardMetadata = remote
+        val remote = runCatching {
+            postgrest.rpc("get_avatar_catalog").decodeList<SupabaseAvatarCatalogItem>()
+        }.getOrElse { emptyList() }
+        val resolved = if (remote.isNotEmpty()) remote else defaultPublicAvatarItems()
+        standardMetadata = resolved
         standardCatalogLoaded = true
-        val catalog = remote.map(::toStandardCatalogItem)
+        val catalog = resolved.map(::toStandardCatalogItem)
         cachedStandardCatalog = catalog
         lastStandardRefreshAtMs = SystemClock.elapsedRealtime()
         saveStoredCatalog()
         return catalog
     }
+
+    private fun defaultPublicAvatarItems(): List<SupabaseAvatarCatalogItem> = listOf(
+        SupabaseAvatarCatalogItem("pub-1", "Nova", "https://api.dicebear.com/9.x/thumbs/png?seed=Nova&size=256", "Characters", 1, "#1F2937"),
+        SupabaseAvatarCatalogItem("pub-2", "Pixel", "https://api.dicebear.com/9.x/bottts/png?seed=Pixel&size=256", "Robots", 2, "#1E3A5F"),
+        SupabaseAvatarCatalogItem("pub-3", "Echo", "https://api.dicebear.com/9.x/adventurer/png?seed=Echo&size=256", "Characters", 3, "#312E81"),
+        SupabaseAvatarCatalogItem("pub-4", "Spark", "https://api.dicebear.com/9.x/fun-emoji/png?seed=Spark&size=256", "Fun", 4, "#3B0764"),
+        SupabaseAvatarCatalogItem("pub-5", "Atlas", "https://api.dicebear.com/9.x/avataaars/png?seed=Atlas&size=256", "Characters", 5, "#14532D"),
+        SupabaseAvatarCatalogItem("pub-6", "Volt", "https://api.dicebear.com/9.x/bottts/png?seed=Volt&size=256", "Robots", 6, "#7C2D12"),
+        SupabaseAvatarCatalogItem("pub-7", "Luna", "https://api.dicebear.com/9.x/adventurer/png?seed=Luna&size=256", "Characters", 7, "#831843"),
+        SupabaseAvatarCatalogItem("pub-8", "Blaze", "https://api.dicebear.com/9.x/thumbs/png?seed=Blaze&size=256", "Fun", 8, "#0F172A"),
+    )
 
     private suspend fun getMemberAvatarCatalog(): List<AvatarCatalogItem> {
         cachedMemberCatalog?.let { return it }
