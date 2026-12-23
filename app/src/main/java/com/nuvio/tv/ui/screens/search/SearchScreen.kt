@@ -1360,11 +1360,17 @@ private fun SearchInputField(
         // its selection at 0 whenever the field is recreated, which happens each time this
         // LazyColumn item scrolls out and back in, so the cursor landed before the query.
         var fieldValue by remember {
-            mutableStateOf(TextFieldValue(text = query, selection = TextRange(query.length)))
+            mutableStateOf(TextFieldValue(text = query, selection = TextRange.Zero))
         }
         if (fieldValue.text != query) {
-            // External change (voice, recent search, clear): keep the cursor at the end.
-            fieldValue = TextFieldValue(text = query, selection = TextRange(query.length))
+            // Set TextRange.Zero during composition so focus requests before layout
+            // never read an out-of-bounds cursor offset on an empty [0, 0) TextLayoutResult.
+            fieldValue = TextFieldValue(text = query, selection = TextRange.Zero)
+        }
+        LaunchedEffect(query) {
+            if (query.isNotEmpty() && fieldValue.text == query && fieldValue.selection.end != query.length) {
+                fieldValue = fieldValue.copy(selection = TextRange(query.length))
+            }
         }
 
         OutlinedTextField(
