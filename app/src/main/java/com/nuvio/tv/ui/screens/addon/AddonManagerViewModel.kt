@@ -123,10 +123,42 @@ class AddonManagerViewModel @Inject constructor(
         observeBuiltInUsenet()
         observeCatalogPreferences()
         observeCollections()
+        checkAndUpdateAddons(showUpToDateMessage = false)
     }
 
     fun requestAddonSyncNow() {
         startupSyncService.requestAddonSyncNow()
+    }
+
+    fun checkAndUpdateAddons(showUpToDateMessage: Boolean = true) {
+        if (_uiState.value.isCheckingUpdates) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdates = true) }
+            val updated = runCatching { addonRepository.refreshInstalledAddons() }.getOrDefault(emptyList())
+            if (updated.isNotEmpty()) {
+                val message = context.getString(R.string.addon_updated_toast, updated.joinToString(", "))
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdates = false,
+                        transientMessage = message,
+                        transientMessageIsError = false
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdates = false,
+                        transientMessage = if (showUpToDateMessage) {
+                            context.getString(R.string.addon_up_to_date_message)
+                        } else {
+                            it.transientMessage
+                        },
+                        transientMessageIsError = if (showUpToDateMessage) false else it.transientMessageIsError
+                    )
+                }
+            }
+        }
     }
 
     fun onInstallUrlChange(url: String) {

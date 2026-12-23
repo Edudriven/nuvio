@@ -413,6 +413,18 @@ open class MainActivity : ComponentActivity() {
 
         PluginRuntimeHooks.onActivityCreate(this)
 
+        lifecycleScope.launch {
+            addonRepository.installedAddonsLoaded.first { it }
+            val updatedAddons = runCatching { addonRepository.refreshInstalledAddons() }.getOrDefault(emptyList())
+            if (updatedAddons.isNotEmpty()) {
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.addon_updated_toast, updatedAddons.joinToString(", ")),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
         window?.decorView?.post {
             val snapshot = com.nuvio.tv.core.player.DisplayCapabilities.detect(this)
             com.nuvio.tv.core.player.DisplayCapabilities.logSummary(snapshot)

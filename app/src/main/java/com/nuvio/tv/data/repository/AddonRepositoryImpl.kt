@@ -334,26 +334,52 @@ class AddonRepositoryImpl(
 
     override fun getInstalledAddons(): Flow<List<Addon>> = installedAddonsFlow
 
-    override suspend fun fetchAddon(baseUrl: String): NetworkResult<Addon> {
+    override suspend fun fetchAddon(baseUrl: String): NetworkResult<Addon> =
+        fetchAddonInternal(baseUrl, bypassHttpCache = false).first
+
+    override suspend fun refreshInstalledAddons(): List<String> {
+        val urls = preferences.installedAddonUrls.first()
+        if (urls.isEmpty()) return emptyList()
+        lastManifestRefreshAttemptTime = clock()
+        return coroutineScope {
+            urls.map { url ->
+                async {
+                    val (result, changed) = fetchAddonInternal(url, bypassHttpCache = true)
+                    if (changed && result is NetworkResult.Success) {
+                        result.data.displayName.ifBlank { result.data.name }
+                    } else {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    private suspend fun fetchAddonInternal(
+        baseUrl: String,
+        bypassHttpCache: Boolean
+    ): Pair<NetworkResult<Addon>, Boolean> {
         val cleanBaseUrl = canonicalizeUrl(baseUrl)
         val queryStart = cleanBaseUrl.indexOf('?')
         val basePath = if (queryStart >= 0) cleanBaseUrl.substring(0, queryStart).trimEnd('/') else cleanBaseUrl
         val baseQuery = if (queryStart >= 0) cleanBaseUrl.substring(queryStart) else ""
         val manifestUrl = "$basePath/manifest.json$baseQuery"
+        val cacheControl = if (bypassHttpCache) "no-cache" else null
 
-        return when (val result = safeApiCall(context) { api.getManifest(manifestUrl) }) {
+        return when (val result = safeApiCall(context) { api.getManifest(manifestUrl, cacheControl) }) {
             is NetworkResult.Success -> {
                 val addon = result.data.toDomain(cleanBaseUrl)
-                if (putCachedManifestIfChanged(cleanBaseUrl, addon)) {
+                val changed = putCachedManifestIfChanged(cleanBaseUrl, addon)
+                if (changed) {
                     Log.d(TAG, "Updated addon manifest cache url=$cleanBaseUrl version=${addon.version} configVersion=${addon.configVersion}")
                 }
-                NetworkResult.Success(addon)
+                NetworkResult.Success(addon) to changed
             }
             is NetworkResult.Error -> {
                 Log.w(TAG, "Failed to fetch addon manifest for url=$manifestUrl code=${result.code} message=${result.message}")
-                result
+                result to false
             }
-            NetworkResult.Loading -> NetworkResult.Loading
+            NetworkResult.Loading -> NetworkResult.Loading to false
         }
     }
 

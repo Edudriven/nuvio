@@ -1901,6 +1901,11 @@
     <string name="addon_refresh_action">Refresh Addons</string>
     <string name="addon_refresh_default_subtitle">Pull latest addon changes for current profile</string>
     <string name="addon_refresh_done_subtitle">Addons refreshed just now</string>
+    <string name="addon_update_action">Update Addons</string>
+    <string name="addon_update_default_subtitle">Check installed addons for manifest updates</string>
+    <string name="addon_update_checking_subtitle">Checking for addon updates…</string>
+    <string name="addon_up_to_date_message">All addons are up to date</string>
+    <string name="addon_updated_toast">Addons updated: %1$s</string>
     <string name="addon_pending_collections_updated">Collections updated</string>
     <string name="addon_pending_collections_replace">%1$d collection(s) will replace current collections</string>
     <string name="addon_confirm_total_addons">Total addons: %1$d</string>

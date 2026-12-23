@@ -194,6 +194,7 @@ fun AddonManagerScreen(
     fun removeFocusRequesterFor(baseUrl: String): FocusRequester =
         addonRemoveFocusRequesters.getOrPut(baseUrl) { FocusRequester() }
     val refreshAddonsFocusRequester = remember { FocusRequester() }
+    val updateAddonsFocusRequester = remember { FocusRequester() }
     val experienceModeState by remember(viewModel) {
         viewModel.experienceMode.map<ExperienceMode?, AddonExperienceModeState> {
             AddonExperienceModeState.Loaded(it)
@@ -632,6 +633,21 @@ fun AddonManagerScreen(
                         },
                         modifier = Modifier
                             .focusRequester(refreshAddonsFocusRequester)
+                            .focusProperties {
+                                down = updateAddonsFocusRequester
+                            }
+                    )
+
+                    RefreshAddonsEntryCard(
+                        title = stringResource(R.string.addon_update_action),
+                        subtitle = if (uiState.isCheckingUpdates) {
+                            stringResource(R.string.addon_update_checking_subtitle)
+                        } else {
+                            stringResource(R.string.addon_update_default_subtitle)
+                        },
+                        onClick = { viewModel.checkAndUpdateAddons(showUpToDateMessage = true) },
+                        modifier = Modifier
+                            .focusRequester(updateAddonsFocusRequester)
                             .then(
                                 if (firstAddonToggleRequester != null) {
                                     Modifier.focusProperties {
@@ -932,7 +948,8 @@ private fun ManageFromPhoneCard(
 private fun RefreshAddonsEntryCard(
     subtitle: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.addon_refresh_action)
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -972,7 +989,7 @@ private fun RefreshAddonsEntryCard(
                 Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
                 Column {
                     Text(
-                        text = stringResource(R.string.addon_refresh_action),
+                        text = title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, textDirection = TextDirection.Content),
                         color = NuvioTheme.colors.TextPrimary,
                     )

@@ -9,6 +9,7 @@ internal const val BUILT_IN_USENET_KEY = "built-in-usenet"
 data class AddonManagerUiState(
     val isLoading: Boolean = false,
     val isInstalling: Boolean = false,
+    val isCheckingUpdates: Boolean = false,
     val installUrl: String = "",
     val installedAddons: List<Addon> = emptyList(),
     val movingAddonKey: String? = null,

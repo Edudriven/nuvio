@@ -11,6 +11,7 @@ interface AddonRepository {
         get() = MutableStateFlow(true)
     fun getInstalledAddons(): Flow<List<Addon>>
     suspend fun fetchAddon(baseUrl: String): NetworkResult<Addon>
+    suspend fun refreshInstalledAddons(): List<String> = emptyList()
     suspend fun addAddon(url: String)
     suspend fun removeAddon(url: String)
     suspend fun setAddonOrder(urls: List<String>)

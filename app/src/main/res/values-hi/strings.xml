@@ -987,4 +987,9 @@
     <string name="update_ignore">नज़रअंदाज़ करें</string>
     <string name="playback_player_auto">ऑटो (सामग्री के लिए सर्वश्रेष्ठ)</string>
     <string name="playback_player_auto_desc">ExoPlayer मूवीज़ और टीवी शोज़ के लिए · MPV एनीमे के लिए</string>
+    <string name="addon_update_action">ऐडऑन अपडेट करें</string>
+    <string name="addon_update_default_subtitle">इंस्टॉल किए गए ऐडऑन के नए वर्ज़न जांचें</string>
+    <string name="addon_update_checking_subtitle">ऐडऑन अपडेट जांचे जा रहे हैं…</string>
+    <string name="addon_up_to_date_message">सभी ऐडऑन अप-टू-डेट हैं</string>
+    <string name="addon_updated_toast">ऐडऑन अपडेट हुए: %1$s</string>
 </resources>

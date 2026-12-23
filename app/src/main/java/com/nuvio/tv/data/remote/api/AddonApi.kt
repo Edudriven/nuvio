@@ -9,13 +9,17 @@ import com.nuvio.tv.data.remote.dto.SubtitleResponseDto
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.Url
 
 interface AddonApi {
 
     @GET
-    suspend fun getManifest(@Url manifestUrl: String): Response<AddonManifestDto>
+    suspend fun getManifest(
+        @Url manifestUrl: String,
+        @Header("Cache-Control") cacheControl: String? = null
+    ): Response<AddonManifestDto>
 
     @GET
     suspend fun getCatalog(@Url catalogUrl: String): Response<CatalogResponseDto>
