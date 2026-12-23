@@ -38,6 +38,44 @@ jobs:
       RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || secrets.NUVIO_RELEASE_STORE_PASSWORD }}
 
     steps:
+      - name: Notify Discord (Start)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RELEASE_MODE: ${{ inputs.mode }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "DISCORD_WEBHOOK_URL secret not set; skipping notification."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          mode = os.environ.get("RELEASE_MODE", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+          run_url = f"{server}/{repo}/actions/runs/{run_id}"
+          payload = {
+              "embeds": [{
+                  "title": "NuvioTV Release STARTED",
+                  "url": run_url,
+                  "color": 3447003,
+                  "fields": [
+                      {"name": "Repository", "value": repo, "inline": True},
+                      {"name": "Branch", "value": ref, "inline": True},
+                      {"name": "Mode", "value": mode or "unknown", "inline": True},
+                  ],
+              }]
+          }
+          req = urllib.request.Request(
+              os.environ["DISCORD_WEBHOOK_URL"],
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json", "User-Agent": "GitHub-Actions"},
+              method="POST",
+          )
+          urllib.request.urlopen(req, timeout=15).read()
+          PY
+
       - name: Check out full history
         uses: actions/checkout@v6
         with:
