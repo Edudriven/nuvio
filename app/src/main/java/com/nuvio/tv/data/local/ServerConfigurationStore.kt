@@ -64,7 +64,7 @@ class ServerConfigurationStore @Inject constructor(
         publishableKey = BuildConfig.SUPABASE_ANON_KEY,
         capabilities = ServerCapabilities(
             emailPasswordAuth = true,
-            tvLogin = false,
+            tvLogin = true,
             watchParty = false
         ),
         isCustom = false,

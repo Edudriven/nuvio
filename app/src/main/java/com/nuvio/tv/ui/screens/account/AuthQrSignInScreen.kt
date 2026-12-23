@@ -96,8 +96,13 @@ fun AuthQrSignInScreen(
     val fullAccount = uiState.authState as? AuthState.FullAccount
     val isSignedIn = fullAccount != null
     val isOnboardingMode = onContinue != null
-    val useEmailLogin = viewModel.usesEmailPasswordLogin
-    val useQrLogin = !useEmailLogin
+    val canUseEmailLogin = viewModel.usesEmailPasswordLogin
+    val canUseQrLogin = viewModel.usesQrLogin
+    var preferEmailLogin by rememberSaveable(canUseQrLogin, canUseEmailLogin) {
+        mutableStateOf(!canUseQrLogin && canUseEmailLogin)
+    }
+    val useEmailLogin = canUseEmailLogin && (preferEmailLogin || !canUseQrLogin)
+    val useQrLogin = canUseQrLogin && !useEmailLogin
     val isApproved = remember(uiState.qrLoginStatus) {
         uiState.qrLoginStatus?.contains("approved", ignoreCase = true) == true
     }
@@ -135,7 +140,7 @@ fun AuthQrSignInScreen(
         }
     }
 
-    LaunchedEffect(uiState.authState, isSignedIn, uiState.qrLoginCode, uiState.isLoading, uiState.error, exitRequested) {
+    LaunchedEffect(useQrLogin, uiState.authState, isSignedIn, uiState.qrLoginCode, uiState.isLoading, uiState.error, exitRequested) {
         if (
             useQrLogin &&
             !exitRequested &&
@@ -223,6 +228,16 @@ fun AuthQrSignInScreen(
                     } else {
                         leaveAuthScreen()
                     }
+                },
+                onToggleLoginMethod = if (canUseEmailLogin && canUseQrLogin && !isSignedIn) {
+                    {
+                        if (!useEmailLogin) {
+                            viewModel.clearQrLoginSession()
+                        }
+                        preferEmailLogin = !useEmailLogin
+                    }
+                } else {
+                    null
                 },
                 initialFocusRequester = loginFocusRequester
             )
@@ -326,6 +341,7 @@ private fun AuthQrLoginPane(
     onSignUp: (String, String) -> Unit,
     onRefreshOrSignOut: () -> Unit,
     onBackOrContinue: () -> Unit,
+    onToggleLoginMethod: (() -> Unit)? = null,
     initialFocusRequester: FocusRequester
 ) {
     val focusEmail = useEmailLogin && !isSignedIn
@@ -432,6 +448,33 @@ private fun AuthQrLoginPane(
                         if (isSignedIn) stringResource(R.string.auth_qr_continue) else stringResource(R.string.auth_qr_continue_without_account)
                     } else {
                         stringResource(R.string.auth_qr_back)
+                    }
+                )
+            }
+        }
+        if (onToggleLoginMethod != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onToggleLoginMethod,
+                enabled = !uiState.isLoading,
+                colors = ButtonDefaults.colors(
+                    containerColor = AuthSecondaryButtonBackground,
+                    focusedContainerColor = Color.White,
+                    contentColor = AuthTextPrimary,
+                    focusedContentColor = Color.Black
+                ),
+                border = ButtonDefaults.border(
+                    border = androidx.tv.material3.Border(
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AuthSecondaryButtonBorder),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                )
+            ) {
+                Text(
+                    text = if (useEmailLogin) {
+                        stringResource(R.string.auth_switch_to_qr)
+                    } else {
+                        stringResource(R.string.auth_switch_to_email)
                     }
                 )
             }

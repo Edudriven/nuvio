@@ -2414,6 +2414,8 @@
     <string name="auth_email_creating_account">Creating account\u2026</string>
     <string name="auth_email_switch_to_sign_up">Need an account? Create one</string>
     <string name="auth_email_switch_to_sign_in">Already have an account? Sign in</string>
+    <string name="auth_switch_to_email">Use Email &amp; Password</string>
+    <string name="auth_switch_to_qr">Use QR Code</string>
     <string name="server_options_content_description">Server options</string>
     <string name="server_options_connect_custom">Connect to custom server</string>
     <string name="server_options_change_custom">Connect to another server</string>
