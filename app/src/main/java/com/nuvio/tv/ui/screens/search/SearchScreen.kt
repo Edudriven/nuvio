@@ -456,6 +456,7 @@ fun SearchScreen(
         pendingFocusMoveHadExistingSearchRows = false
         viewModel.onEvent(SearchEvent.ClearQuery)
     }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var suppressSearchFieldFocusForRecentSubmit by remember { mutableStateOf(false) }
     LaunchedEffect(suppressSearchFieldFocusForRecentSubmit) {
         if (suppressSearchFieldFocusForRecentSubmit) {
