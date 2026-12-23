@@ -91,7 +91,10 @@ class AccountViewModel @Inject constructor(
     private var qrLoginExchangeInFlight: Boolean = false
 
     val usesEmailPasswordLogin: Boolean
-        get() = serverConfiguration.isCustom && serverConfiguration.capabilities.emailPasswordAuth
+        get() = serverConfiguration.capabilities.emailPasswordAuth
+
+    val usesQrLogin: Boolean
+        get() = serverConfiguration.capabilities.tvLogin
 
     init {
         observeAuthState()
