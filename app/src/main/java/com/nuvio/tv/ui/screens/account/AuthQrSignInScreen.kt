@@ -209,6 +209,7 @@ fun AuthQrSignInScreen(
                 isOnboardingMode = isOnboardingMode,
                 useEmailLogin = useEmailLogin,
                 onSignIn = viewModel::signIn,
+                onSignUp = viewModel::signUp,
                 onRefreshOrSignOut = {
                     if (isSignedIn) {
                         showSignOutConfirmation = true
@@ -322,6 +323,7 @@ private fun AuthQrLoginPane(
     isOnboardingMode: Boolean,
     useEmailLogin: Boolean,
     onSignIn: (String, String) -> Unit,
+    onSignUp: (String, String) -> Unit,
     onRefreshOrSignOut: () -> Unit,
     onBackOrContinue: () -> Unit,
     initialFocusRequester: FocusRequester
@@ -365,6 +367,7 @@ private fun AuthQrLoginPane(
             AuthEmailLoginForm(
                 uiState = uiState,
                 onSignIn = onSignIn,
+                onSignUp = onSignUp,
                 initialFocusRequester = initialFocusRequester
             )
         } else {
@@ -440,14 +443,21 @@ private fun AuthQrLoginPane(
 private fun AuthEmailLoginForm(
     uiState: AccountUiState,
     onSignIn: (String, String) -> Unit,
+    onSignUp: (String, String) -> Unit,
     initialFocusRequester: FocusRequester
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    val canSignIn = email.isNotBlank() && password.isNotBlank() && !uiState.isLoading
+    var isSignUp by rememberSaveable { mutableStateOf(false) }
+    val passwordValid = if (isSignUp) password.length >= 6 else password.isNotBlank()
+    val canSubmit = email.isNotBlank() && passwordValid && !uiState.isLoading
     val submit = {
-        if (canSignIn) {
-            onSignIn(email.trim(), password)
+        if (canSubmit) {
+            if (isSignUp) {
+                onSignUp(email.trim(), password)
+            } else {
+                onSignIn(email.trim(), password)
+            }
         }
     }
 
@@ -474,7 +484,7 @@ private fun AuthEmailLoginForm(
         )
         Button(
             onClick = submit,
-            enabled = canSignIn,
+            enabled = canSubmit,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.colors(
                 containerColor = Color.White,
@@ -493,12 +503,47 @@ private fun AuthEmailLoginForm(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (uiState.isLoading) {
-                        stringResource(R.string.auth_email_signing_in)
-                    } else {
-                        stringResource(R.string.auth_email_sign_in)
+                    text = when {
+                        uiState.isLoading && isSignUp -> stringResource(R.string.auth_email_creating_account)
+                        uiState.isLoading -> stringResource(R.string.auth_email_signing_in)
+                        isSignUp -> stringResource(R.string.auth_email_create_account)
+                        else -> stringResource(R.string.auth_email_sign_in)
                     },
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        Button(
+            onClick = { isSignUp = !isSignUp },
+            enabled = !uiState.isLoading,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.colors(
+                containerColor = AuthSecondaryButtonBackground,
+                focusedContainerColor = Color.White,
+                contentColor = AuthTextPrimary,
+                focusedContentColor = Color.Black
+            ),
+            border = ButtonDefaults.border(
+                border = androidx.tv.material3.Border(
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AuthSecondaryButtonBorder),
+                    shape = RoundedCornerShape(16.dp)
+                )
+            ),
+            shape = ButtonDefaults.shape(RoundedCornerShape(16.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isSignUp) {
+                        stringResource(R.string.auth_email_switch_to_sign_in)
+                    } else {
+                        stringResource(R.string.auth_email_switch_to_sign_up)
+                    },
                     textAlign = TextAlign.Center
                 )
             }
