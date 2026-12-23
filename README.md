@@ -8,20 +8,15 @@
     Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.
   </p>
 
-  [Website](https://nuvio.tv) · [GitHub releases](https://github.com/NuvioMedia/NuvioTV/releases/latest) · [Support Nuvio](https://nuvio.tv/support)
+  [![Download](https://img.shields.io/badge/Download-Latest%20Release-blue?style=for-the-badge&logo=github)](https://github.com/Edudriven/nuvio/releases/latest)
 
 </div>
-
-## Get Nuvio TV
-
-- [Android TV on Google Play](https://play.google.com/store/apps/details?id=com.nuvio.app)
-- [Android TV APK](https://github.com/NuvioMedia/NuvioTV/releases/latest)
 
 ## Build from source
 
 ```bash
-git clone https://github.com/NuvioMedia/NuvioTV.git
-cd NuvioTV
+git clone https://github.com/Edudriven/nuvio.git
+cd nuvio
 ./gradlew :app:assembleFullDebug
 ```
 

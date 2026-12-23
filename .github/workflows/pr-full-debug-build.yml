@@ -51,10 +51,10 @@ jobs:
 
       - name: Prepare CI signing config
         env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 || secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || secrets.NUVIO_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.NUVIO_RELEASE_KEY_PASSWORD }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || secrets.NUVIO_RELEASE_STORE_PASSWORD }}
         run: |
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ci-release.jks"
@@ -91,15 +91,15 @@ jobs:
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
-      - name: Build fullRelease APK (armeabi-v7a)
+      - name: Build fullRelease APKs
         timeout-minutes: 35
         run: ./gradlew :app:assembleFullRelease --no-daemon --console=plain --stacktrace
 
-      - name: Upload fullRelease APK
+      - name: Upload fullRelease APKs
         uses: actions/upload-artifact@v7
         with:
-          name: app-full-armeabi-v7a-release
-          path: app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk
+          name: app-full-release-apks
+          path: app/build/outputs/apk/full/release/*.apk
           if-no-files-found: error
           retention-days: 7
 
