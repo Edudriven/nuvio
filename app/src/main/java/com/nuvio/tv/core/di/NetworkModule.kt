@@ -40,7 +40,11 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import com.nuvio.tv.core.network.DohDnsResolver
 import com.nuvio.tv.core.network.IPv4FirstDns
+import com.nuvio.tv.data.local.TmdbSettingsDataStore
+import com.nuvio.tv.domain.model.TmdbSettings
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.nuvio.tv.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import java.io.File
 import java.security.SecureRandom
@@ -100,8 +104,9 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(@ApplicationContext context: Context): OkHttpClient {
+        DohDnsResolver.init(context)
         return OkHttpClient.Builder()
-            .dns(IPv4FirstDns())
+            .dns(DohDnsResolver)
             .socketFactory(NoDelaySocketFactory)
             // Keep separate from the old trust-all cache. Cached responses bypass a new TLS handshake.
             .cache(Cache(File(context.cacheDir, "http_cache_v2"), 50L * 1024 * 1024)) // 50 MB disk cache
@@ -313,12 +318,35 @@ object NetworkModule {
     @Provides
     @Singleton
     @Named("tmdb")
-    fun provideTmdbRetrofit(okHttpClient: OkHttpClient, moshi: Moshi): Retrofit =
-        Retrofit.Builder()
-            .baseUrl("https://api.themoviedb.org/3/")
-            .client(okHttpClient)
+    fun provideTmdbRetrofit(
+        okHttpClient: OkHttpClient,
+        moshi: Moshi,
+        tmdbSettingsDataStore: TmdbSettingsDataStore
+    ): Retrofit {
+        val tmdbClient = okHttpClient.newBuilder()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val targetBase = tmdbSettingsDataStore.settings.value.apiBaseUrl
+                    .toHttpUrlOrNull()
+                if (targetBase != null) {
+                    val originalPath = original.url.encodedPath
+                    val relativePath = originalPath.removePrefix("/3/").removePrefix("/")
+                    val newUrl = targetBase.newBuilder()
+                        .addEncodedPathSegments(relativePath)
+                        .encodedQuery(original.url.encodedQuery)
+                        .build()
+                    chain.proceed(original.newBuilder().url(newUrl).build())
+                } else {
+                    chain.proceed(original)
+                }
+            }
+            .build()
+        return Retrofit.Builder()
+            .baseUrl(TmdbSettings.DEFAULT_API_BASE_URL)
+            .client(tmdbClient)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
+    }
 
     @Provides
     @Singleton

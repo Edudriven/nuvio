@@ -9,11 +9,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +36,8 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.data.local.AVAILABLE_TMDB_LANGUAGES
 import com.nuvio.tv.data.local.displayName
+import com.nuvio.tv.domain.model.TmdbSettings
+import com.nuvio.tv.ui.components.NuvioDialog
 
 @Composable
 fun TmdbSettingsScreen(
@@ -54,6 +61,7 @@ fun TmdbSettingsContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showApiUrlDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -133,6 +141,16 @@ fun TmdbSettingsContent(
                         value = languageName,
                         enabled = uiState.enabled,
                         onClick = { showLanguageDialog = true }
+                    )
+                }
+
+                item(key = "tmdb_api_base_url") {
+                    SettingsActionRow(
+                        title = "TMDB API URL",
+                        subtitle = "Switch between api.tmdb.org, api.themoviedb.org, or a custom URL",
+                        value = uiState.apiBaseUrl,
+                        enabled = uiState.enabled,
+                        onClick = { showApiUrlDialog = true }
                     )
                 }
 
@@ -277,5 +295,58 @@ fun TmdbSettingsContent(
             },
             onDismiss = { showLanguageDialog = false }
         )
+    }
+
+    if (showApiUrlDialog) {
+        var customUrl by remember(uiState.apiBaseUrl) { mutableStateOf(uiState.apiBaseUrl) }
+        NuvioDialog(
+            onDismiss = { showApiUrlDialog = false },
+            title = "TMDB API URL"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsActionRow(
+                    title = "api.tmdb.org (Default)",
+                    subtitle = TmdbSettings.DEFAULT_API_BASE_URL,
+                    value = if (uiState.apiBaseUrl == TmdbSettings.DEFAULT_API_BASE_URL) "Active" else "",
+                    onClick = {
+                        viewModel.onEvent(TmdbSettingsEvent.SetApiBaseUrl(TmdbSettings.DEFAULT_API_BASE_URL))
+                        showApiUrlDialog = false
+                    }
+                )
+                SettingsActionRow(
+                    title = "api.themoviedb.org (Official)",
+                    subtitle = TmdbSettings.OFFICIAL_API_BASE_URL,
+                    value = if (uiState.apiBaseUrl == TmdbSettings.OFFICIAL_API_BASE_URL) "Active" else "",
+                    onClick = {
+                        viewModel.onEvent(TmdbSettingsEvent.SetApiBaseUrl(TmdbSettings.OFFICIAL_API_BASE_URL))
+                        showApiUrlDialog = false
+                    }
+                )
+                OutlinedTextField(
+                    value = customUrl,
+                    onValueChange = { customUrl = it },
+                    label = { Text("Custom TMDB Base URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SettingsDialogActionButton(
+                        text = "Save",
+                        onClick = {
+                            viewModel.onEvent(TmdbSettingsEvent.SetApiBaseUrl(customUrl))
+                            showApiUrlDialog = false
+                        }
+                    )
+                    SettingsDialogActionButton(
+                        text = "Cancel",
+                        onClick = { showApiUrlDialog = false }
+                    )
+                }
+            }
+        }
     }
 }

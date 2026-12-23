@@ -36,6 +36,7 @@ class TmdbSettingsDataStore @Inject constructor(
     private val modernHomeEnabledKey = booleanPreferencesKey("tmdb_modern_home_enabled")
     private val enrichContinueWatchingKey = booleanPreferencesKey("tmdb_enrich_continue_watching")
     private val languageKey = stringPreferencesKey("tmdb_language")
+    private val apiBaseUrlKey = stringPreferencesKey("tmdb_api_base_url")
     private val useArtworkKey = booleanPreferencesKey("tmdb_use_artwork")
     private val useBasicInfoKey = booleanPreferencesKey("tmdb_use_basic_info")
     private val useDetailsKey = booleanPreferencesKey("tmdb_use_details")
@@ -55,6 +56,7 @@ class TmdbSettingsDataStore @Inject constructor(
                 modernHomeEnabled = prefs[modernHomeEnabledKey] ?: false,
                 enrichContinueWatching = prefs[enrichContinueWatchingKey] ?: true,
                 language = prefs[languageKey] ?: "en",
+                apiBaseUrl = TmdbSettings.normalizeApiBaseUrl(prefs[apiBaseUrlKey]),
                 useArtwork = prefs[useArtworkKey] ?: true,
                 useBasicInfo = prefs[useBasicInfoKey] ?: true,
                 useDetails = prefs[useDetailsKey] ?: true,
@@ -84,6 +86,10 @@ class TmdbSettingsDataStore @Inject constructor(
 
     suspend fun setLanguage(language: String) {
         store().edit { it[languageKey] = language.ifBlank { "en" } }
+    }
+
+    suspend fun setApiBaseUrl(url: String) {
+        store().edit { it[apiBaseUrlKey] = TmdbSettings.normalizeApiBaseUrl(url) }
     }
 
     suspend fun setUseArtwork(enabled: Boolean) {

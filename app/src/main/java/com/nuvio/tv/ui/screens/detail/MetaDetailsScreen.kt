@@ -2454,6 +2454,29 @@ private fun MetaDetailsContent(
             }
         }
     }
+
+    val playTapScope = rememberCoroutineScope()
+    var pendingHeroPlayJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { pendingHeroPlayJob?.cancel() }
+    }
+    val onHeroPlayActivated: () -> Unit = {
+        if (shufflePoolEmpty) {
+            showRandomEpisodeOverlay = true
+        } else if (!showManualPlayOption) {
+            heroPlayClick()
+        } else if (pendingHeroPlayJob?.isActive == true) {
+            pendingHeroPlayJob?.cancel()
+            pendingHeroPlayJob = null
+            heroPlayManualClick()
+        } else {
+            pendingHeroPlayJob = playTapScope.launch {
+                kotlinx.coroutines.delay(320L)
+                pendingHeroPlayJob = null
+                heroPlayClick()
+            }
+        }
+    }
     val heroPlayStartFromBeginningClick = remember(heroVideo, meta.id, onEpisodeStartFromBeginningClick, onPlayStartFromBeginningClick, isPlayEnabled) {
         {
             if (isPlayEnabled) markHeroRestore()
@@ -2807,7 +2830,7 @@ private fun MetaDetailsContent(
                         meta = meta,
                         nextEpisode = nextEpisode,
                         nextToWatch = nextToWatch,
-                        onPlayClick = { if (shufflePoolEmpty) showRandomEpisodeOverlay = true else heroPlayClick() },
+                        onPlayClick = onHeroPlayActivated,
                         isPlayEnabled = shufflePoolEmpty || isPlayEnabled,
                         onPlayLongPress = if (!shufflePoolEmpty && isPlayEnabled && (showManualPlayOption || nextToWatch?.isResume == true)) {
                             { showHeroPlayOptionsDialog = true }

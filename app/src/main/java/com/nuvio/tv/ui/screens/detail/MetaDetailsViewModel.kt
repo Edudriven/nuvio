@@ -1702,34 +1702,44 @@ class MetaDetailsViewModel @Inject constructor(
 
         val tmdbContentType = resolveTmdbContentType(meta)
         val tmdbLookupType = tmdbContentType.toApiString()
-        val tmdbId = tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
-            ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
-            ?: return meta
+        val tmdbId = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+            runCatching {
+                tmdbService.ensureTmdbId(meta.id, tmdbLookupType, fallbackImdbId = meta.imdbId)
+                    ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
+            }.getOrNull()
+        } ?: return meta
 
         val isSeries = isSeriesLikeType(meta.apiType)
         val needsEpisodes = (settings.useEpisodes || settings.useSeasonPosters) && isSeries
 
-        // Fetch main enrichment and episode enrichment in parallel.
-        val (enrichment, episodeMap) = coroutineScope {
-            val main = async(Dispatchers.IO) {
-                tmdbMetadataService.fetchEnrichment(
-                    tmdbId = tmdbId,
-                    contentType = tmdbContentType,
-                    language = settings.language
-                )
-            }
-            val episodes = if (needsEpisodes) {
-                async(Dispatchers.IO) {
-                    val seasonNumbers = meta.videos.mapNotNull { it.season }.distinct()
-                    tmdbMetadataService.fetchEpisodeEnrichment(
-                        tmdbId = tmdbId,
-                        seasonNumbers = seasonNumbers,
-                        language = settings.language
-                    )
+        // Fetch main enrichment and episode enrichment in parallel with a bounded timeout so TMDB
+        // never stalls or blocks rendering show details.
+        val (enrichment, episodeMap) = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+            coroutineScope {
+                val main = async(Dispatchers.IO) {
+                    runCatching {
+                        tmdbMetadataService.fetchEnrichment(
+                            tmdbId = tmdbId,
+                            contentType = tmdbContentType,
+                            language = settings.language
+                        )
+                    }.getOrNull()
                 }
-            } else null
-            main.await() to episodes?.await()
-        }
+                val episodes = if (needsEpisodes) {
+                    async(Dispatchers.IO) {
+                        runCatching {
+                            val seasonNumbers = meta.videos.mapNotNull { it.season }.distinct()
+                            tmdbMetadataService.fetchEpisodeEnrichment(
+                                tmdbId = tmdbId,
+                                seasonNumbers = seasonNumbers,
+                                language = settings.language
+                            )
+                        }.getOrNull()
+                    }
+                } else null
+                main.await() to episodes?.await()
+            }
+        } ?: (null to null)
 
         var updated = meta
 

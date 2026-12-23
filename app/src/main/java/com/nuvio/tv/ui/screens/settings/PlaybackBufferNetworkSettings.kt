@@ -389,6 +389,22 @@ private fun ParallelNetworkControls(
         )
     }
 
+    val dohContext = LocalContext.current
+    var dohProvider by remember {
+        mutableStateOf(com.nuvio.tv.core.network.DohDnsResolver.currentProvider())
+    }
+    SettingsActionRow(
+        title = "Proxy DNS (DoH)",
+        subtitle = "Encrypted DNS applied immediately without restart",
+        value = dohProvider.label,
+        onClick = {
+            val all = com.nuvio.tv.core.network.DohProvider.entries
+            val next = all[(dohProvider.ordinal + 1) % all.size]
+            com.nuvio.tv.core.network.DohDnsResolver.setProvider(dohContext, next)
+            dohProvider = next
+        }
+    )
+
     SettingsResetButton(
         text = stringResource(R.string.playback_reset_to_default),
         onClick = { updateMemory { resetNetworkSettingsToDefaults() } }
