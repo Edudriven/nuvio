@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
@@ -139,6 +139,25 @@ jobs:
           path: app/build/outputs/apk/full/release/*.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t release_apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -type f -name '*.apk' -print | sort)
+          if (( ${#release_apks[@]} == 0 )); then
+            echo "No release APKs were produced." >&2
+            exit 1
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="v$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "NuvioTV ${TAG}" \
+            --notes "Automated build for commit ${SHORT_SHA}." \
+            --latest \
+            "${release_apks[@]}"
 
       - name: Notify Discord
         if: always()
