@@ -86,3 +86,44 @@ jobs:
           path: app/build/outputs/apk/full/release/app-full-armeabi-v7a-release.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Notify Discord
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "DISCORD_WEBHOOK_URL secret not set; skipping notification."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          status = os.environ.get("JOB_STATUS", "unknown")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          sha = os.environ.get("GITHUB_SHA", "")[:7]
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+          run_url = f"{server}/{repo}/actions/runs/{run_id}"
+          color = 3066993 if status == "success" else 15158332
+          payload = {
+              "embeds": [{
+                  "title": f"NuvioTV Build {status.upper()}",
+                  "url": run_url,
+                  "color": color,
+                  "fields": [
+                      {"name": "Repository", "value": repo, "inline": True},
+                      {"name": "Branch", "value": ref, "inline": True},
+                      {"name": "Commit", "value": f"`{sha}`", "inline": True},
+                  ],
+              }]
+          }
+          req = urllib.request.Request(
+              os.environ["DISCORD_WEBHOOK_URL"],
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json", "User-Agent": "GitHub-Actions"},
+              method="POST",
+          )
+          urllib.request.urlopen(req, timeout=15).read()
+          PY

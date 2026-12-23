@@ -1752,7 +1752,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             return
                         }
 
-                        val responseCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                        val responseCode = error.findCause<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()?.responseCode
                         if (responseCode == 416 && !hasRetriedCurrentStreamAfter416) {
                             retryCurrentStreamFromStartAfter416()
                             return

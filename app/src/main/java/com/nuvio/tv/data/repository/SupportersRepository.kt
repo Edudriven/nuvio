@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.repository
 
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.data.remote.api.SupportersApi
 import com.nuvio.tv.domain.model.MemberTier
 import javax.inject.Inject
@@ -20,6 +21,9 @@ class SupportersRepository @Inject constructor(
 ) {
 
     suspend fun getSupporters(): Result<List<SupporterMember>> = runCatching {
+        if (BuildConfig.SUPPORTERS_API_BASE_URL.isBlank()) {
+            return@runCatching emptyList()
+        }
         val response = supportersApi.getSupportersWall()
         if (!response.isSuccessful) {
             error(appContext.getString(com.nuvio.tv.R.string.supporters_error_api_http, response.code()))
