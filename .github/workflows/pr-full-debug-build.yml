@@ -128,9 +128,18 @@ jobs:
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
+      - name: Compute build version
+        run: |
+          BUILD_VERSION="$(date -u +%Y.%m).${GITHUB_RUN_NUMBER}"
+          BUILD_CODE=$((1088 + GITHUB_RUN_NUMBER))
+          {
+            echo "BUILD_VERSION=${BUILD_VERSION}"
+            echo "BUILD_CODE=${BUILD_CODE}"
+          } >> "$GITHUB_ENV"
+
       - name: Build fullRelease APKs
         timeout-minutes: 35
-        run: ./gradlew :app:assembleFullRelease --no-daemon --console=plain --stacktrace
+        run: ./gradlew :app:assembleFullRelease -PnuvioVersionName="${BUILD_VERSION}" -PnuvioVersionCode="${BUILD_CODE}" --no-daemon --console=plain --stacktrace
 
       - name: Upload fullRelease APKs
         uses: actions/upload-artifact@v7
@@ -151,10 +160,10 @@ jobs:
             exit 1
           fi
           SHORT_SHA="${GITHUB_SHA::7}"
-          TAG="v$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          TAG="v${BUILD_VERSION}"
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
-            --title "NuvioTV ${TAG}" \
+            --title "NuvioTV ${TAG} (${SHORT_SHA})" \
             --notes "Automated build for commit ${SHORT_SHA}." \
             --latest \
             "${release_apks[@]}"
