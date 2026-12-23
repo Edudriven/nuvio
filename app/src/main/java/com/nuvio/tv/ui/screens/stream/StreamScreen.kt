@@ -452,12 +452,15 @@ fun StreamScreen(
         )
 
         if (!uiState.autoPlayDecided) {
+            val totalSources = uiState.sourceChips.size
+            val completedSources = uiState.sourceChips.count { it.status != SourceChipStatus.LOADING }
+            val progressSuffix = if (totalSources > 0) " ($completedSources/$totalSources)" else ""
             LoadingOverlay(
                 visible = true,
                 backdropUrl = uiState.backdrop ?: uiState.poster,
                 logoUrl = uiState.logo,
                 title = uiState.title,
-                message = stringResource(R.string.stream_finding_source),
+                message = "${stringResource(R.string.stream_finding_source)}$progressSuffix",
                 modifier = Modifier.fillMaxSize()
             )
         } else if (showOverlay) {

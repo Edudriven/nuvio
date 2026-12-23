@@ -180,6 +180,31 @@ fun SearchScreen(
     val didRestoreSearchFocus = remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
+    var wasSearchFieldFocused by remember { mutableStateOf(false) }
+    var lastExplicitNavigationOutOfInputAtMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    LaunchedEffect(inputRowHasFocus, isSearchFieldFocused) {
+        if (isSearchFieldFocused) {
+            wasSearchFieldFocused = true
+        } else if (!inputRowHasFocus && wasSearchFieldFocused) {
+            wasSearchFieldFocused = false
+            val explicitNavigation = SystemClock.uptimeMillis() - lastExplicitNavigationOutOfInputAtMs <= 400L
+            if (
+                isScreenActive &&
+                !explicitNavigation &&
+                !suppressSearchFieldFocusForRecentSubmit &&
+                !focusResults &&
+                pendingFocusMoveToResultsQuery == null
+            ) {
+                repeat(2) { withFrameNanos { } }
+                if (!inputRowHasFocus && isScreenActive && !suppressSearchFieldFocusForRecentSubmit) {
+                    runCatching { searchFocusRequester.requestFocus() }
+                    keyboardController?.hide()
+                }
+            }
+        } else if (!inputRowHasFocus) {
+            wasSearchFieldFocused = false
+        }
+    }
     // Latches the Back-to-field step until the user navigates, types or submits. Focus alone cannot
     // lift it: closing the Fire TV keyboard moves focus into the recent searches with no key press,
     // which would otherwise re-enable this handler.
@@ -596,6 +621,9 @@ fun SearchScreen(
                     keyEvent.nativeKeyEvent.keyCode in NAVIGATION_KEYS
                 ) {
                     backToFieldLatched = false
+                    if (inputRowHasFocus) {
+                        lastExplicitNavigationOutOfInputAtMs = SystemClock.uptimeMillis()
+                    }
                 }
                 false
             }
@@ -1230,6 +1258,7 @@ private fun SearchInputField(
 ) {
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
     var isVoiceButtonFocused by remember { mutableStateOf(false) }
+    val clearButtonFocusRequester = remember { FocusRequester() }
     val isRtl = isRtlLayout()
     Row(
         modifier = modifier
@@ -1433,9 +1462,15 @@ private fun SearchInputField(
                         }
 
                         else -> {
-                            val clearHistoryKey = RtlKeyUtils.getClearHistoryDpadKey(isRtl)
-                            if (keyEvent.nativeKeyEvent.keyCode == clearHistoryKey) {
-                                if (clearHistoryFocusRequester != null) {
+                            val endKey = RtlKeyUtils.endDpadKey(isRtl)
+                            if (keyEvent.nativeKeyEvent.keyCode == endKey) {
+                                if (query.isNotEmpty() && fieldValue.selection.end >= fieldValue.text.length) {
+                                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                        keyboardController?.hide()
+                                        runCatching { clearButtonFocusRequester.requestFocus() }
+                                    }
+                                    return@onPreviewKeyEvent true
+                                } else if (clearHistoryFocusRequester != null) {
                                     if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                         keyboardController?.hide()
                                         runCatching { clearHistoryFocusRequester.requestFocus() }
@@ -1491,6 +1526,14 @@ private fun SearchInputField(
                     onQueryCleared()
                 },
                 modifier = Modifier
+                    .focusRequester(clearButtonFocusRequester)
+                    .focusProperties {
+                        if (isRtl) {
+                            right = searchFocusRequester
+                        } else {
+                            left = searchFocusRequester
+                        }
+                    }
                     .onFocusChanged { isClearButtonFocused = it.isFocused }
                     .size(NuvioTheme.spacing.huge)
                     .border(
