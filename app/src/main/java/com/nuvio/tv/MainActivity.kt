@@ -200,6 +200,8 @@ import com.nuvio.tv.ui.screens.party.PartyEffects
 import com.nuvio.tv.ui.membership.LocalMemberAccess
 import com.nuvio.tv.ui.screens.account.AuthQrSignInScreen
 import com.nuvio.tv.ui.screens.addon.EssentialAddonSetupScreen
+import com.nuvio.tv.ui.screens.profile.ProfilePinOverlay
+import com.nuvio.tv.ui.screens.profile.ProfilePinOverlayState
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionScreen
 import com.nuvio.tv.ui.theme.NuvioComponents
 import com.nuvio.tv.ui.theme.NuvioLayout
@@ -528,14 +530,21 @@ open class MainActivity : ComponentActivity() {
                 profiles.firstOrNull { it.id == activeProfileId }
             }
             var profilePinStates by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
+            var profilePinStatesLoaded by remember { mutableStateOf(false) }
 
             LaunchedEffect(authState, profiles) {
                 if (authState is AuthState.FullAccount) {
                     profileSyncService.pullProfileLockStates()
-                        .onSuccess { profilePinStates = it }
-                        .onFailure { profilePinStates = emptyMap() }
+                        .onSuccess {
+                            profilePinStates = it
+                            profilePinStatesLoaded = true
+                        }
+                        .onFailure {
+                            profilePinStatesLoaded = true
+                        }
                 } else {
                     profilePinStates = emptyMap()
+                    profilePinStatesLoaded = true
                 }
             }
 
@@ -546,25 +555,59 @@ open class MainActivity : ComponentActivity() {
             val activeProfileReady by profileManager.activeProfileReady.collectAsState()
             val pendingCast by tvCastCoordinator.pendingPlayRequest.collectAsState()
             val hasPendingCast = pendingCast != null
-            val pendingCastProfileId = pendingCast?.profileId
-            val isWaitingForCastProfileSwitch = pendingCastProfileId != null &&
-                (!activeProfileReady || (pendingCastProfileId != activeProfileId && profiles.any { it.id == pendingCastProfileId }))
+            val pendingCastTargetProfileId = pendingCast?.profileId ?: activeProfileId
+            val pendingCastTargetProfile = remember(pendingCastTargetProfileId, profiles) {
+                profiles.firstOrNull { it.id == pendingCastTargetProfileId }
+            }
+            val pendingCastTargetHasPin = remember(pendingCastTargetProfileId, profilePinStates) {
+                profilePinStates[pendingCastTargetProfileId] == true
+            }
 
-            LaunchedEffect(pendingCast, profiles, activeProfileId, activeProfileReady) {
-                if (!activeProfileReady) return@LaunchedEffect
+            var isProfileSwitcherOpen by remember { mutableStateOf(false) }
+            var castPinUnlockedForProfileId by remember { mutableStateOf<Int?>(null) }
+            var isCastPinVerifying by remember { mutableStateOf(false) }
+            var castPinError by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(pendingCast) {
+                if (pendingCast == null) {
+                    castPinUnlockedForProfileId = null
+                    isCastPinVerifying = false
+                    castPinError = null
+                }
+            }
+
+            val needsCastPinWaitForLockStates = hasPendingCast &&
+                authState is AuthState.FullAccount &&
+                !profilePinStatesLoaded
+            val targetAlreadyActiveAndUnlocked = hasSelectedProfileThisSession &&
+                activeProfileId == pendingCastTargetProfileId
+            val needsCastPinPrompt = hasPendingCast &&
+                profilePinStatesLoaded &&
+                pendingCastTargetProfile != null &&
+                pendingCastTargetHasPin &&
+                !targetAlreadyActiveAndUnlocked &&
+                castPinUnlockedForProfileId != pendingCastTargetProfileId
+            val castAllowedWithoutPin = hasPendingCast &&
+                profilePinStatesLoaded &&
+                !needsCastPinPrompt
+            val isWaitingForCastProfileSwitch = castAllowedWithoutPin &&
+                (!activeProfileReady || (pendingCast?.profileId != null &&
+                    pendingCast?.profileId != activeProfileId &&
+                    profiles.any { it.id == pendingCast?.profileId }))
+
+            LaunchedEffect(pendingCast, profiles, activeProfileId, activeProfileReady, castAllowedWithoutPin) {
+                if (!activeProfileReady || !castAllowedWithoutPin) return@LaunchedEffect
                 val targetProfileId = pendingCast?.profileId ?: return@LaunchedEffect
                 if (targetProfileId != activeProfileId && profiles.any { it.id == targetProfileId }) {
                     profileManager.setActiveProfile(targetProfileId)
                 }
             }
 
-            var profileSwitchedManually by remember { mutableStateOf(false) }
             val shouldAutoSelectProfile = rememberLastProfileEnabled &&
                 hasEverSelectedProfile && !activeProfileHasPin &&
-                !hasSelectedProfileThisSession && !profileSwitchedManually &&
-                !hasPendingCast
-            if (hasPendingCast) {
-                profileSwitchedManually = false
+                !hasSelectedProfileThisSession && !hasPendingCast
+            if (castAllowedWithoutPin) {
+                isProfileSwitcherOpen = false
                 hasSelectedProfileThisSession = true
                 splashTriggered = true
             } else if (shouldAutoSelectProfile && !splashTriggered) {
@@ -863,9 +906,53 @@ open class MainActivity : ComponentActivity() {
                     val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
                         authState !is AuthState.Loading
 
-                    if (!surfaceContentReady) {
-                        // Still loading auth state; nothing to show yet.
+                    if (!surfaceContentReady || (needsCastPinWaitForLockStates && !hasSelectedProfileThisSession)) {
+                        // Still loading auth/lock state before deciding PIN vs playback.
+                    } else if (needsCastPinPrompt && !hasSelectedProfileThisSession && pendingCastTargetProfile != null) {
+                        startupDestination = StartupDestination.ProfileSelection
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(NuvioTheme.colors.Background)
+                        ) {
+                            ProfilePinOverlay(
+                                state = ProfilePinOverlayState.Unlock(pendingCastTargetProfile),
+                                isWorking = isCastPinVerifying,
+                                errorMessage = castPinError,
+                                onClearError = { castPinError = null },
+                                onDismiss = {
+                                    tvCastCoordinator.consumePlayRequest()
+                                    castPinUnlockedForProfileId = null
+                                    isCastPinVerifying = false
+                                    castPinError = null
+                                    finish()
+                                },
+                                onSubmit = { pin ->
+                                    isCastPinVerifying = true
+                                    castPinError = null
+                                    lifecycleScope.launch {
+                                        val result = profileSyncService.verifyProfilePin(pendingCastTargetProfile.id, pin)
+                                        isCastPinVerifying = false
+                                        result.onSuccess { verify ->
+                                            if (verify.unlocked) {
+                                                castPinError = null
+                                                castPinUnlockedForProfileId = pendingCastTargetProfile.id
+                                            } else {
+                                                castPinError = if (verify.retryAfterSeconds > 0) {
+                                                    context.getString(R.string.profile_pin_locked, verify.retryAfterSeconds)
+                                                } else {
+                                                    context.getString(R.string.profile_pin_invalid)
+                                                }
+                                            }
+                                        }.onFailure {
+                                            castPinError = context.getString(R.string.profile_pin_verify_error)
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     } else if (
+                        !hasPendingCast &&
                         hasSeenAuthQrOnFirstLaunch == false &&
                         authState !is AuthState.FullAccount &&
                         !onboardingCompletedThisSession
@@ -890,20 +977,12 @@ open class MainActivity : ComponentActivity() {
                     val shouldShowProfileSelection =
                         !hasPendingCast &&
                         !hasSelectedProfileThisSession &&
-                        (profileSwitchedManually || profiles.size > 1 || activeProfileHasPin)
+                        (profiles.size > 1 || activeProfileHasPin)
 
                     if (shouldShowProfileSelection) {
                         startupDestination = if (splashTriggered) StartupDestination.Loading else StartupDestination.ProfileSelection
                         ProfileSelectionScreen(
-                            onBackPress = if (profileSwitchedManually || !activeProfileHasPin) {
-                                {
-                                    splashTriggered = false
-                                    profileSwitchedManually = false
-                                    hasSelectedProfileThisSession = true
-                                }
-                            } else {
-                                null
-                            },
+                            onBackPress = null,
                             onProfileClicked = {
                                 splashTriggered = true
                             },
@@ -923,7 +1002,6 @@ open class MainActivity : ComponentActivity() {
                                 }
                             },
                             onProfileSelected = {
-                                profileSwitchedManually = false
                                 hasSelectedProfileThisSession = true
                                 if (authManager.authState.value is AuthState.FullAccount) {
                                     startupSyncService.requestSyncNow()
@@ -939,7 +1017,8 @@ open class MainActivity : ComponentActivity() {
                         ?: if (layoutChosen) ExperienceMode.ADVANCED else null
                     val needsExperienceSelection = effectiveExperienceMode == null
                     val needsEssentialAddonSetup =
-                        effectiveExperienceMode == ExperienceMode.ESSENTIAL &&
+                        !hasPendingCast &&
+                            effectiveExperienceMode == ExperienceMode.ESSENTIAL &&
                             installedAddons.orEmpty().isEmpty() &&
                             !mainUiPrefs.addonSetupSkipped
                     val pendingDeepLink by pendingDeepLinkUrl.collectAsState()
@@ -997,6 +1076,7 @@ open class MainActivity : ComponentActivity() {
                     val hideBuiltInHeadersForFloatingPill = modernSidebarEnabled && !sidebarCollapsed
 
                     val startDestination = when {
+                        hasPendingCast -> Screen.Home.route
                         needsExperienceSelection -> Screen.ExperienceModeSelection.route
                         layoutChosen -> Screen.Home.route
                         else -> Screen.LayoutSelection.route
@@ -1103,9 +1183,9 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    LaunchedEffect(navController, layoutChosen, pendingCast, activeProfileId, profiles) {
+                    LaunchedEffect(navController, pendingCast, activeProfileId, profiles, castAllowedWithoutPin) {
                         val castRequest = pendingCast ?: return@LaunchedEffect
-                        if (!layoutChosen) return@LaunchedEffect
+                        if (!castAllowedWithoutPin) return@LaunchedEffect
                         val requestedProfileId = castRequest.profileId
                         if (requestedProfileId != null &&
                             requestedProfileId != activeProfileId &&
@@ -1115,6 +1195,7 @@ open class MainActivity : ComponentActivity() {
                             return@LaunchedEffect
                         }
                         tvCastCoordinator.consumePlayRequest() ?: return@LaunchedEffect
+                        castPinUnlockedForProfileId = null
                         val streamUrl = castRequest.streamUrl?.trim().orEmpty()
                         val contentId = castRequest.contentId?.trim().orEmpty()
                         val contentType = castRequest.contentType?.trim().orEmpty().ifEmpty { "movie" }
@@ -1425,7 +1506,10 @@ open class MainActivity : ComponentActivity() {
                     val updateViewModel: UpdateViewModel = hiltViewModel(this@MainActivity)
                     val updateState by updateViewModel.uiState.collectAsState()
                     val updateBannerState = updateState.copy(
-                        showBanner = updateState.showBanner && currentRoute?.startsWith("player/") != true
+                        showBanner = updateState.showBanner &&
+                            currentRoute?.startsWith("player/") != true &&
+                            !isProfileSwitcherOpen &&
+                            !needsCastPinPrompt
                     )
 
                     UpdateBannerHost(
@@ -1440,17 +1524,19 @@ open class MainActivity : ComponentActivity() {
                         onOpenUnknownSources = updateViewModel::openUnknownSourcesSettings,
                         onFeedbackShown = updateViewModel::consumeFeedbackMessage
                     ) {
+                        var profileIdBeforeSwitch by remember { mutableIntStateOf(activeProfileId) }
                         val handleSwitchProfile = {
-                            startupSession++
-                            splashTriggered = false
-                            profileSwitchedManually = true
-                            focusedSplashColor = null
-                            focusedSplashBgUrl = null
-                            focusedSplashCacheKey = null
-                            focusedSplashTheme = null
-                            hasSelectedProfileThisSession = false
+                            profileIdBeforeSwitch = activeProfileId
+                            isProfileSwitcherOpen = true
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .focusProperties {
+                                        canFocus = !isProfileSwitcherOpen && !needsCastPinPrompt
+                                    }
+                            ) {
                             CompositionLocalProvider(LocalNavViewModelStoreOwner provides navViewModelStoreOwner) {
                                 if (modernSidebarEnabled) {
                                     ModernSidebarScaffold(
@@ -1491,6 +1577,88 @@ open class MainActivity : ComponentActivity() {
                                         onSwitchProfile = handleSwitchProfile,
                                         onNavigate = { optimisticRoute = it },
                                         onExitApp = handleExitApp
+                                    )
+                                }
+                            }
+                            }
+
+                            if (isProfileSwitcherOpen) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(NuvioTheme.colors.Background)
+                                ) {
+                                    ProfileSelectionScreen(
+                                        onBackPress = {
+                                            isProfileSwitcherOpen = false
+                                        },
+                                        onProfileClicked = {},
+                                        onProfileSelectionFailed = {},
+                                        onProfileFocusChanged = { _, _, _ -> },
+                                        onProfileThemeFocused = { _ -> },
+                                        onProfileSelected = {
+                                            isProfileSwitcherOpen = false
+                                            if (profileManager.activeProfileId.value != profileIdBeforeSwitch) {
+                                                startupSession++
+                                                splashTriggered = true
+                                                focusedSplashColor = null
+                                                focusedSplashBgUrl = null
+                                                focusedSplashCacheKey = null
+                                                focusedSplashTheme = null
+                                                if (authManager.authState.value is AuthState.FullAccount) {
+                                                    startupSyncService.requestSyncNow()
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (needsCastPinPrompt && pendingCastTargetProfile != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(NuvioTheme.colors.Background)
+                                ) {
+                                    ProfilePinOverlay(
+                                        state = ProfilePinOverlayState.Unlock(pendingCastTargetProfile),
+                                        isWorking = isCastPinVerifying,
+                                        errorMessage = castPinError,
+                                        onClearError = { castPinError = null },
+                                        onDismiss = {
+                                            tvCastCoordinator.consumePlayRequest()
+                                            castPinUnlockedForProfileId = null
+                                            isCastPinVerifying = false
+                                            castPinError = null
+                                        },
+                                        onSubmit = { pin ->
+                                            isCastPinVerifying = true
+                                            castPinError = null
+                                            lifecycleScope.launch {
+                                                val result = profileSyncService.verifyProfilePin(
+                                                    pendingCastTargetProfile.id,
+                                                    pin
+                                                )
+                                                isCastPinVerifying = false
+                                                result.onSuccess { verify ->
+                                                    if (verify.unlocked) {
+                                                        castPinError = null
+                                                        castPinUnlockedForProfileId = pendingCastTargetProfile.id
+                                                    } else {
+                                                        castPinError = if (verify.retryAfterSeconds > 0) {
+                                                            context.getString(
+                                                                R.string.profile_pin_locked,
+                                                                verify.retryAfterSeconds
+                                                            )
+                                                        } else {
+                                                            context.getString(R.string.profile_pin_invalid)
+                                                        }
+                                                    }
+                                                }.onFailure {
+                                                    castPinError = context.getString(R.string.profile_pin_verify_error)
+                                                }
+                                            }
+                                        }
                                     )
                                 }
                             }

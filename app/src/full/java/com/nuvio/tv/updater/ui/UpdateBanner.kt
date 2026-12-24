@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,16 +35,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -207,6 +213,25 @@ internal fun UpdateBanner(
 
             // An update installed automatically has nothing left to download or install.
             if (!isInstalledUpdate) {
+                val downloadFocusRequester = remember { FocusRequester() }
+                val flashAlpha = remember { Animatable(0f) }
+                val shouldFocusDownload = state.isUpdateAvailable &&
+                    !state.isDownloading &&
+                    state.downloadedApkPath == null
+                LaunchedEffect(update.tag, shouldFocusDownload) {
+                    if (shouldFocusDownload) {
+                        delay(260L)
+                        repeat(2) { withFrameNanos { } }
+                        runCatching { downloadFocusRequester.requestFocus() }
+                        repeat(3) {
+                            flashAlpha.animateTo(1f, animationSpec = tween(durationMillis = 220))
+                            flashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 280))
+                        }
+                    } else {
+                        flashAlpha.snapTo(0f)
+                    }
+                }
+                val flashScale = 1f + (0.06f * flashAlpha.value)
                 Button(
                     onClick = {
                         when {
@@ -218,6 +243,17 @@ internal fun UpdateBanner(
                     enabled = state.isDownloading ||
                         state.downloadedApkPath != null ||
                         state.isUpdateAvailable,
+                    modifier = Modifier
+                        .focusRequester(downloadFocusRequester)
+                        .graphicsLayer {
+                            scaleX = flashScale
+                            scaleY = flashScale
+                        }
+                        .border(
+                            width = if (flashAlpha.value > 0.01f) 2.5.dp else 0.dp,
+                            color = Color.White.copy(alpha = flashAlpha.value * 0.95f),
+                            shape = RoundedCornerShape(50)
+                        ),
                     colors = ButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Secondary,
                         focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
