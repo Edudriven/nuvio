@@ -2624,33 +2624,27 @@ private fun HomeProfileAvatarPill(
     val pillShape = RoundedCornerShape(NuvioRadii.tokens.full)
     val controlHeight = NuvioTheme.sizes.player.control
     val avatarSize = (controlHeight - 8.dp).coerceAtLeast(28.dp)
+    val containerColor = if (isFocused) {
+        NuvioTheme.colors.FocusBackground
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.78f)
+    }
+    val borderWidth = if (isFocused) NuvioTheme.spacing.xxs else NuvioStrokes.tokens.hairline
+    val borderColor = if (isFocused) {
+        NuvioTheme.colors.FocusRing
+    } else {
+        NuvioTheme.colors.Border.copy(alpha = 0.65f)
+    }
 
-    androidx.tv.material3.Surface(
-        onClick = onClick,
-        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = pillShape),
-        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-            containerColor = Color(0xFF1C1C1E).copy(alpha = 0.78f),
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
-        ),
-        border = androidx.tv.material3.ClickableSurfaceDefaults.border(
-            border = androidx.tv.material3.Border(
-                border = androidx.compose.foundation.BorderStroke(
-                    width = NuvioStrokes.tokens.hairline,
-                    color = NuvioTheme.colors.Border.copy(alpha = 0.65f)
-                ),
-                shape = pillShape
-            ),
-            focusedBorder = androidx.tv.material3.Border(
-                border = androidx.compose.foundation.BorderStroke(
-                    width = NuvioTheme.spacing.xxs,
-                    color = NuvioTheme.colors.FocusRing
-                ),
-                shape = pillShape
-            )
-        ),
-        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+    Box(
         modifier = modifier
+            .clip(pillShape)
+            .background(color = containerColor, shape = pillShape)
+            .border(width = borderWidth, color = borderColor, shape = pillShape)
             .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button }
             .animateContentSize(animationSpec = tween(durationMillis = 180))
     ) {
         Row(
