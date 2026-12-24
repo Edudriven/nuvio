@@ -26,6 +26,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
+          echo "BUILD_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
             echo "DISCORD_WEBHOOK_URL secret not set; skipping notification."
             exit 0
@@ -142,10 +143,14 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build fullRelease APKs
+        id: build_apks
         timeout-minutes: 35
-        run: ./gradlew :app:assembleFullRelease -PnuvioVersionName="${BUILD_VERSION}" -PnuvioVersionCode="${BUILD_CODE}" -Dorg.gradle.jvmargs="-Xmx4096M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1024m" -Dkotlin.daemon.jvmargs="-Xmx4096M" -Dorg.gradle.workers.max=2 --build-cache --no-daemon --console=plain --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleFullRelease -PnuvioVersionName="${BUILD_VERSION}" -PnuvioVersionCode="${BUILD_CODE}" -Dorg.gradle.jvmargs="-Xmx4096M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1024m" -Dkotlin.daemon.jvmargs="-Xmx4096M" -Dorg.gradle.workers.max=2 --build-cache --no-daemon --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Upload fullRelease APKs
+        id: upload_apks
         uses: actions/upload-artifact@v7
         with:
           name: app-full-release-apks
@@ -154,13 +159,15 @@ jobs:
           retention-days: 7
 
       - name: Publish GitHub Release
+        id: publish_release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           mapfile -t release_apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -type f -name '*.apk' -print | sort)
           if (( ${#release_apks[@]} == 0 )); then
-            echo "No release APKs were produced." >&2
+            echo "No release APKs were produced." | tee "$RUNNER_TEMP/release.log" >&2
             exit 1
           fi
           SHORT_SHA="${GITHUB_SHA::7}"
@@ -170,20 +177,22 @@ jobs:
             --title "NuvioTV ${TAG} (${SHORT_SHA})" \
             --notes "Automated build for commit ${SHORT_SHA}." \
             --latest \
-            "${release_apks[@]}"
+            "${release_apks[@]}" 2>&1 | tee "$RUNNER_TEMP/release.log"
 
       - name: Notify Discord
         if: always()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           JOB_STATUS: ${{ job.status }}
+          BUILD_START_EPOCH: ${{ env.BUILD_START_EPOCH }}
+          STEPS_JSON: ${{ toJson(steps) }}
         run: |
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
             echo "DISCORD_WEBHOOK_URL secret not set; skipping notification."
             exit 0
           fi
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, time, urllib.request
           status = os.environ.get("JOB_STATUS", "unknown")
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           ref = os.environ.get("GITHUB_REF_NAME", "")
@@ -192,18 +201,57 @@ jobs:
           server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
           run_url = f"{server}/{repo}/actions/runs/{run_id}"
           color = 3066993 if status == "success" else 15158332
+
+          start_raw = os.environ.get("BUILD_START_EPOCH", "").strip()
+          if start_raw.isdigit():
+              elapsed = max(0, int(time.time()) - int(start_raw))
+              mins, secs = divmod(elapsed, 60)
+              hours, mins = divmod(mins, 60)
+              if hours > 0:
+                  duration_str = f"{hours}h {mins}m {secs}s"
+              elif mins > 0:
+                  duration_str = f"{mins}m {secs}s"
+              else:
+                  duration_str = f"{secs}s"
+          else:
+              duration_str = "N/A"
+
+          fields = [
+              {"name": "App", "value": "Nuvio TV", "inline": True},
+              {"name": "Repository", "value": repo, "inline": True},
+              {"name": "Branch", "value": ref, "inline": True},
+              {"name": "Commit", "value": f"`{sha}`", "inline": True},
+              {"name": "Duration", "value": duration_str, "inline": True},
+          ]
+
+          if status != "success":
+              steps = json.loads(os.environ.get("STEPS_JSON") or "{}")
+              failed_steps = [k for k, v in steps.items() if isinstance(v, dict) and v.get("outcome") == "failure"]
+              reason_parts = []
+              if failed_steps:
+                  reason_parts.append(f"Step: `{', '.join(failed_steps)}`")
+              runner_temp = os.environ.get("RUNNER_TEMP", "/tmp")
+              for log_name in ("release.log", "build.log"):
+                  log_path = os.path.join(runner_temp, log_name)
+                  if os.path.isfile(log_path):
+                      lines = open(log_path, "r", encoding="utf-8", errors="replace").read().splitlines()
+                      err_lines = [l.strip() for l in lines if any(tok in l for tok in ("e: ", "FAILURE:", "Execution failed", "HTTP ", "Error:", "error:"))]
+                      snippet = "\n".join((err_lines or lines[-5:])[-6:])
+                      if snippet.strip():
+                          reason_parts.append(f"```\n{snippet[:750]}\n```")
+                          break
+              if not reason_parts:
+                  reason_parts.append(f"Job ended with status `{status}`.")
+              fields.append({"name": "Failure Reason", "value": "\n".join(reason_parts)[:1000], "inline": False})
+
+          fields.append({"name": "Build Logs", "value": f"[View Run Logs]({run_url})", "inline": False})
+
           payload = {
               "embeds": [{
                   "title": f"Nuvio TV — Build {status.upper()}",
                   "url": run_url,
                   "color": color,
-                  "fields": [
-                      {"name": "App", "value": "Nuvio TV", "inline": True},
-                      {"name": "Repository", "value": repo, "inline": True},
-                      {"name": "Branch", "value": ref, "inline": True},
-                      {"name": "Commit", "value": f"`{sha}`", "inline": True},
-                      {"name": "Build Logs", "value": f"[View Run Logs]({run_url})", "inline": False},
-                  ],
+                  "fields": fields,
               }]
           }
           req = urllib.request.Request(
