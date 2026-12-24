@@ -56,6 +56,7 @@ class TvCastCoordinator @Inject constructor(
     }
 
     fun submitPlayRequest(request: CastPlayRequest) {
+        activePlayer = null
         pendingLaunchRequest = request
         pendingLaunchAtMs = android.os.SystemClock.elapsedRealtime()
         if (request.positionMs > 0L) {

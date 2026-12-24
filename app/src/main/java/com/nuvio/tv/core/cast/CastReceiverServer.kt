@@ -34,9 +34,15 @@ class CastReceiverServer(
                 val body = readBody(session)
                 val request = runCatching {
                     json.decodeFromString<CastPlayRequest>(body)
+                }.onFailure { error ->
+                    android.util.Log.e("TvCast", "Failed to decode /play payload: ${error.message}")
                 }.getOrNull() ?: return jsonResponse(
                     Response.Status.BAD_REQUEST,
                     """{"error":"Invalid play payload"}""",
+                )
+                android.util.Log.i(
+                    "TvCast",
+                    "POST /play received: title=${request.title}, contentId=${request.contentId}, videoId=${request.videoId}, hasStreamUrl=${!request.streamUrl.isNullOrBlank()}"
                 )
                 coordinator.submitPlayRequest(request)
                 onBringToFront()
