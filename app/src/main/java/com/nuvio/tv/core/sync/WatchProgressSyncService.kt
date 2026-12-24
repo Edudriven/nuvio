@@ -47,7 +47,8 @@ class WatchProgressSyncService @Inject constructor(
     private val traktSettingsDataStore: TraktSettingsDataStore,
     private val profileManager: ProfileManager,
     private val syncClientIdentity: SyncClientIdentity,
-    private val mutationStore: WatchStateMutationStore
+    private val mutationStore: WatchStateMutationStore,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val deltaSyncMutex = Mutex()
     private val outboundSyncMutexes = ConcurrentHashMap<Int, Mutex>()
@@ -200,6 +201,7 @@ class WatchProgressSyncService @Inject constructor(
             Log.d(TAG, "Pushed ${entries.size} watch progress entries to remote for profile $profileId")
             if (pendingDeletes.isNotEmpty() || rawEntries.isNotEmpty()) {
                 markPushSucceeded(profileId)
+                realtimeSyncBus.notifyPushed(RealtimeSyncScope.WATCH_PROGRESS, profileId)
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -252,6 +254,7 @@ class WatchProgressSyncService @Inject constructor(
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_watch_progress", params)
             }
+            realtimeSyncBus.notifyPushed(RealtimeSyncScope.WATCH_PROGRESS, profileId)
 
             mutationStore.acknowledgeProgressUpserts(mapOf(key to progress), profileId)
             Log.d(TAG, "Pushed single watch progress entry to remote for profile $profileId (key=$key)")

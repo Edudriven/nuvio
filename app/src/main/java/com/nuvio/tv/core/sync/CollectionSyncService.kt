@@ -28,7 +28,8 @@ class CollectionSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val collectionsDataStore: CollectionsDataStore,
     private val profileManager: ProfileManager,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -70,6 +71,7 @@ class CollectionSyncService @Inject constructor(
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_collections", params)
             }
+            realtimeSyncBus.notifyPushed(RealtimeSyncScope.COLLECTIONS, profileId)
 
             Log.d(TAG, "Pushed collections to remote for profile $profileId")
             Result.success(Unit)

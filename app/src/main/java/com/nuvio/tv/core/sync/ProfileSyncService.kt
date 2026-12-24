@@ -47,7 +47,8 @@ class ProfileSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val postgrest: Postgrest,
     private val profileManager: ProfileManager,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val pullMutex = Mutex()
     private var pullFreshness = ProfilePullFreshness()
@@ -88,6 +89,7 @@ class ProfileSyncService @Inject constructor(
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_profiles", params)
             }
+            realtimeSyncBus.notifyPushed(RealtimeSyncScope.PROFILES)
 
             Log.d(TAG, "Pushed ${profiles.size} profiles to remote")
             Result.success(Unit)

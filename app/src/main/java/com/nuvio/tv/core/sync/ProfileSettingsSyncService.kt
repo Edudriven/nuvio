@@ -187,7 +187,8 @@ class ProfileSettingsSyncService @Inject constructor(
     private val mediaServerSyncService: MediaServerSyncService,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val metaRepository: MetaRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
@@ -405,6 +406,7 @@ class ProfileSettingsSyncService @Inject constructor(
         withJwtRefreshRetry {
             postgrest.rpc("sync_push_profile_settings_blob", params)
         }
+        realtimeSyncBus.notifyPushed(RealtimeSyncScope.PROFILE_SETTINGS)
     }
 
     private suspend fun pullProfileFromRemote(profileId: Int): JsonObject? {

@@ -88,9 +88,12 @@ class StartupSyncService @Inject constructor(
     private val watchProgressPreferences: WatchProgressPreferences,
     private val profileManager: ProfileManager,
     private val startupSyncPreferences: StartupSyncPreferences,
-    private val cwEnrichmentCache: com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val realtimeDebounceLock = Any()
+    private val realtimeDebounceJobs = mutableMapOf<Pair<RealtimeSyncScope, Int?>, Job>()
     private var startupPullJob: Job? = null
     private var activityPullJob: Job? = null
     private var periodicSurfacePullJob: Job? = null
@@ -123,7 +126,23 @@ class StartupSyncService @Inject constructor(
     @Volatile
     private var pendingResyncIncludesProfileSettings: Boolean = false
 
+    fun setRealtimeForeground(foreground: Boolean) {
+        realtimeSyncBus.setForeground(foreground)
+    }
+
     init {
+        scope.launch {
+            realtimeSyncBus.incomingSignals.collect { signal ->
+                val key = signal.scope to signal.profileId
+                synchronized(realtimeDebounceLock) {
+                    realtimeDebounceJobs.remove(key)?.cancel()
+                    realtimeDebounceJobs[key] = scope.launch {
+                        delay(450L)
+                        handleRealtimeSignal(signal)
+                    }
+                }
+            }
+        }
         scope.launch {
             profileManager.activeProfileReady.first { ready -> ready }
             if (authManager.authState.first { it !is AuthState.Loading } !is AuthState.FullAccount) {
@@ -956,6 +975,47 @@ class StartupSyncService @Inject constructor(
             return Result.failure(e)
         } finally {
             watchProgressRepository.isSyncingFromRemote = false
+        }
+    }
+
+    private suspend fun handleRealtimeSignal(signal: RealtimeSyncSignal) {
+        if (authManager.authState.value !is AuthState.FullAccount) return
+        val activeProfile = profileManager.activeProfileId.value
+        if (signal.profileId != null && signal.profileId != activeProfile && signal.scope != RealtimeSyncScope.PROFILES) {
+            return
+        }
+        val targetProfileId = signal.profileId ?: activeProfile
+
+        Log.d(TAG, "Realtime pull triggered scope=${signal.scope.wireName} profile=$targetProfileId")
+        runCatching {
+            when (signal.scope) {
+                RealtimeSyncScope.ADDONS -> pullRealtimeAddons(targetProfileId)
+                RealtimeSyncScope.PLUGINS -> {
+                    val gen = synchronized(pluginSyncGenerationLock) { pluginSyncGeneration }
+                    pullPlugins(targetProfileId, gen)
+                }
+                RealtimeSyncScope.LIBRARY -> pullNuvioLibrary(targetProfileId)
+                RealtimeSyncScope.WATCH_PROGRESS -> syncWatchProgressDelta(
+                    profileId = targetProfileId,
+                    pushUnsynced = false,
+                    failureMessage = "Realtime watch progress pull failed",
+                )
+                RealtimeSyncScope.WATCHED_ITEMS -> pullWatchedItemsDelta(
+                    profileId = targetProfileId,
+                    pushUnsynced = false,
+                )
+                RealtimeSyncScope.PROFILES -> {
+                    profileSyncService.pullFromRemote(force = true)
+                    profileSyncService.pullProfileLockStates()
+                }
+                RealtimeSyncScope.PROFILE_SETTINGS -> profileSettingsSyncService.pullCurrentProfileFromRemote()
+                RealtimeSyncScope.COLLECTIONS -> collectionSyncService.pullFromRemote()
+                RealtimeSyncScope.HOME_CATALOG_SETTINGS -> homeCatalogSettingsSyncService.pullFromRemote()
+                RealtimeSyncScope.ALL -> requestForegroundSync()
+            }
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            Log.w(TAG, "Realtime pull failed for ${signal.scope.wireName}", e)
         }
     }
 }
