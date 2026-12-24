@@ -811,6 +811,7 @@ class StartupSyncService @Inject constructor(
                 remotePlugins = remotePlugins,
                 removeMissingLocal = true
             )
+            refreshPluginRepositoriesOnce()
             Log.d(TAG, "Pulled ${remotePlugins.size} plugin repos from remote for profile $profileId")
         } catch (e: CancellationException) {
             throw e
