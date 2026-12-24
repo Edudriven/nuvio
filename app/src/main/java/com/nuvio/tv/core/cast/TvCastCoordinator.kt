@@ -47,6 +47,14 @@ class TvCastCoordinator @Inject constructor(
     @Volatile
     private var pendingLaunchAtMs: Long = 0L
 
+    @Volatile
+    var isMainActivityResumed: Boolean = false
+        private set
+
+    fun setMainActivityResumed(resumed: Boolean) {
+        isMainActivityResumed = resumed
+    }
+
     val deviceName: String
         get() = Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "Nuvio TV"
 

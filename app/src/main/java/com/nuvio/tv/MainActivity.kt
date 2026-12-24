@@ -1550,6 +1550,9 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::tvCastCoordinator.isInitialized) {
+            tvCastCoordinator.setMainActivityResumed(true)
+        }
         startupSyncService.setRealtimeForeground(true)
         ambientIdleController.dismiss()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
@@ -1600,6 +1603,9 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::tvCastCoordinator.isInitialized) {
+            tvCastCoordinator.setMainActivityResumed(false)
+        }
         startupSyncService.setRealtimeForeground(false)
         super.onPause()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = false

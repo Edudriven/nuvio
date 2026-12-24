@@ -195,11 +195,15 @@ class CastReceiverService : Service() {
     }
 
     private fun bringMainActivityToFront() {
+        if (castCoordinator.isMainActivityResumed) {
+            Log.d(TAG, "MainActivity already resumed; skipping startActivity")
+            return
+        }
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
             )
             putExtra(EXTRA_CAST_LAUNCH, true)
         }
