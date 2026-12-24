@@ -67,10 +67,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.tv.material3.Icon
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.text.BasicTextField
@@ -2111,6 +2116,14 @@ internal fun EditProfileOverlay(
     }
 }
 
+private enum class PinDialSlot {
+    Center,
+    Up,
+    Right,
+    Down,
+    Left
+}
+
 @Composable
 private fun ProfilePinOverlay(
     state: ProfilePinOverlayState,
@@ -2120,81 +2133,56 @@ private fun ProfilePinOverlay(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
-    val density = LocalDensity.current
-    val keyboardState = rememberKeyboardVisibilityState()
-    val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember(state) { FocusRequester() }
     val isSingleEntryMode = state !is ProfilePinOverlayState.Set
     var pin by remember(state) { mutableStateOf("") }
     var draftPin by remember(state) { mutableStateOf<String?>(null) }
     var entryStage by remember(state) { mutableStateOf(ProfilePinEntryStage.Create) }
+    var dialPage by remember(state) { mutableIntStateOf(1) }
+    var pressedSlot by remember(state) { mutableStateOf<PinDialSlot?>(null) }
+    var pressPulseId by remember(state) { mutableIntStateOf(0) }
     var internalErrorMessage by remember(state) { mutableStateOf<String?>(null) }
-    var isInputFocused by remember(state) { mutableStateOf(false) }
+    var isDialFocused by remember(state) { mutableStateOf(true) }
     val shakeOffset = remember(state) { androidx.compose.animation.core.Animatable(0f) }
-    val cursorAlpha by rememberInfiniteTransition(label = "pinCursor").animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(520),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pinCursorAlpha"
-    )
+
     val resolvedErrorMessage = if (isSingleEntryMode) errorMessage else internalErrorMessage ?: errorMessage
     val isErrorState = !resolvedErrorMessage.isNullOrEmpty()
     val mismatchMessage = stringResource(R.string.profile_pin_overlay_mismatch)
-    val shouldUseCompactLayout = keyboardState.isVisible
-    val headerFontSize by animateFloatAsState(
-        targetValue = if (shouldUseCompactLayout) 28f else 42f,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinHeaderFontSize"
-    )
-    val headerLineHeight by animateFloatAsState(
-        targetValue = if (shouldUseCompactLayout) 34f else 48f,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinHeaderLineHeight"
-    )
-    val supportFontSize by animateFloatAsState(
-        targetValue = if (shouldUseCompactLayout) 16f else 18f,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinSupportFontSize"
-    )
-    val topPadding by animateDpAsState(
-        targetValue = if (shouldUseCompactLayout) 40.dp else NuvioTheme.spacing.none,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinOverlayTopPadding"
-    )
-    val headingGap by animateDpAsState(
-        targetValue = if (shouldUseCompactLayout) 10.dp else ProfileSelectionSpacing.PinKickerToHeading,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinHeadingGap"
-    )
-    val boxesGap by animateDpAsState(
-        targetValue = if (shouldUseCompactLayout) NuvioTheme.spacing.xl else ProfileSelectionSpacing.PinHeadingToBoxes,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinBoxesGap"
-    )
-    val supportGap by animateDpAsState(
-        targetValue = if (shouldUseCompactLayout) 18.dp else ProfileSelectionSpacing.PinBoxesToSupport,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinSupportGap"
-    )
-    val backHintGap by animateDpAsState(
-        targetValue = if (shouldUseCompactLayout) 10.dp else 14.dp,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinBackHintGap"
-    )
-    val contentBottomPadding = if (keyboardState.isVisible) {
-        with(density) { keyboardState.bottomPx.toDp() } + 28.dp
-    } else {
-        28.dp
+
+    fun enterDigit(digit: Char, slot: PinDialSlot? = null) {
+        if (isWorking || pin.length >= ProfilePinLength) return
+        if (slot != null) {
+            pressedSlot = slot
+            pressPulseId++
+        }
+        pin += digit
+        if (!errorMessage.isNullOrEmpty()) onClearError()
+        if (!isSingleEntryMode) internalErrorMessage = null
     }
 
-    // The hidden PIN field is the overlay's only focusable, so focus always returns to it. It does
-    // not open the keyboard on focus (that reopened it right after Back closed it, so Back could
-    // never leave the overlay); the keyboard opens with the overlay and on OK instead. Back while
-    // the keyboard is open only closes it, as the keyboard handles that key itself.
-    BackHandler(onBack = onDismiss)
+    fun deleteOrBack() {
+        if (pin.isEmpty()) {
+            onDismiss()
+        } else if (!isWorking) {
+            pin = pin.dropLast(1)
+            if (!errorMessage.isNullOrEmpty()) onClearError()
+            if (!isSingleEntryMode) internalErrorMessage = null
+        }
+    }
+
+    fun togglePage() {
+        dialPage = if (dialPage == 1) 2 else 1
+    }
+
+    fun slotDigit(slot: PinDialSlot): Char = when (slot) {
+        PinDialSlot.Center -> if (dialPage == 1) '0' else '5'
+        PinDialSlot.Up -> if (dialPage == 1) '1' else '6'
+        PinDialSlot.Right -> if (dialPage == 1) '2' else '7'
+        PinDialSlot.Down -> if (dialPage == 1) '3' else '8'
+        PinDialSlot.Left -> if (dialPage == 1) '4' else '9'
+    }
+
+    BackHandler(onBack = ::deleteOrBack)
 
     suspend fun playErrorAnimation() {
         shakeOffset.snapTo(0f)
@@ -2203,15 +2191,22 @@ private fun ProfilePinOverlay(
         }
     }
 
+    LaunchedEffect(pressPulseId) {
+        if (pressedSlot != null) {
+            delay(150L)
+            pressedSlot = null
+        }
+    }
+
     LaunchedEffect(state) {
         repeat(2) { withFrameNanos { } }
         runCatching { focusRequester.requestFocus() }
-        keyboardController?.show()
     }
 
     LaunchedEffect(errorMessage) {
         if (!errorMessage.isNullOrEmpty()) {
             pin = ""
+            dialPage = 1
             playErrorAnimation()
         }
     }
@@ -2223,20 +2218,24 @@ private fun ProfilePinOverlay(
         if (isSingleEntryMode) {
             val submitted = pin
             pin = ""
+            dialPage = 1
             onSubmit(submitted)
         } else {
             if (entryStage == ProfilePinEntryStage.Create) {
                 draftPin = pin
                 pin = ""
+                dialPage = 1
                 internalErrorMessage = null
                 entryStage = ProfilePinEntryStage.Confirm
             } else if (draftPin == pin) {
                 val submitted = pin
                 pin = ""
+                dialPage = 1
                 onSubmit(submitted)
             } else {
                 pin = ""
                 draftPin = null
+                dialPage = 1
                 entryStage = ProfilePinEntryStage.Create
                 internalErrorMessage = mismatchMessage
                 playErrorAnimation()
@@ -2247,48 +2246,67 @@ private fun ProfilePinOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures {
-                    runCatching { focusRequester.requestFocus() }
-                    keyboardController?.show()
-                }
-            }
+            .focusRequester(focusRequester)
+            .onFocusChanged { isDialFocused = it.isFocused || it.hasFocus }
+            .focusable()
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
+                if (native.action == AndroidKeyEvent.ACTION_UP &&
+                    (native.keyCode == AndroidKeyEvent.KEYCODE_BACK ||
+                        native.keyCode == AndroidKeyEvent.KEYCODE_ESCAPE)
+                ) {
+                    return@onPreviewKeyEvent true
+                }
                 if (native.action != AndroidKeyEvent.ACTION_DOWN) {
                     return@onPreviewKeyEvent false
                 }
                 when (native.keyCode) {
-                    AndroidKeyEvent.KEYCODE_BACK,
-                    AndroidKeyEvent.KEYCODE_ESCAPE -> {
-                        onDismiss()
-                        true
-                    }
-
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
                     AndroidKeyEvent.KEYCODE_ENTER,
                     AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        runCatching { focusRequester.requestFocus() }
-                        keyboardController?.show()
+                        enterDigit(slotDigit(PinDialSlot.Center), PinDialSlot.Center)
                         true
                     }
 
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        enterDigit(slotDigit(PinDialSlot.Up), PinDialSlot.Up)
+                        true
+                    }
+
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        enterDigit(slotDigit(PinDialSlot.Right), PinDialSlot.Right)
+                        true
+                    }
+
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                        enterDigit(slotDigit(PinDialSlot.Down), PinDialSlot.Down)
+                        true
+                    }
+
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                        enterDigit(slotDigit(PinDialSlot.Left), PinDialSlot.Left)
+                        true
+                    }
+
+                    AndroidKeyEvent.KEYCODE_MENU,
+                    AndroidKeyEvent.KEYCODE_SPACE,
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        togglePage()
+                        true
+                    }
+
+                    AndroidKeyEvent.KEYCODE_BACK,
+                    AndroidKeyEvent.KEYCODE_ESCAPE,
                     AndroidKeyEvent.KEYCODE_DEL,
                     AndroidKeyEvent.KEYCODE_CLEAR -> {
-                        if (!isWorking && pin.isNotEmpty()) {
-                            pin = pin.dropLast(1)
-                            if (!errorMessage.isNullOrEmpty()) onClearError()
-                            if (!isSingleEntryMode) internalErrorMessage = null
-                        }
+                        deleteOrBack()
                         true
                     }
 
                     else -> {
                         val digit = keyCodeToDigit(native.keyCode)
-                        if (digit != null && !isWorking && pin.length < ProfilePinLength) {
-                            pin += digit
-                            if (!errorMessage.isNullOrEmpty()) onClearError()
-                            if (!isSingleEntryMode) internalErrorMessage = null
+                        if (digit != null) {
+                            enterDigit(digit)
                             true
                         } else {
                             false
@@ -2327,37 +2345,42 @@ private fun ProfilePinOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = ProfileSelectionSpacing.ScreenPaddingHorizontal),
-            verticalArrangement = if (shouldUseCompactLayout) Arrangement.Top else Arrangement.Center,
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(topPadding))
-
-            Spacer(modifier = Modifier.height(headingGap))
-
             Text(
                 text = headingText,
                 color = NuvioTheme.colors.TextPrimary,
-                fontSize = headerFontSize.sp,
-                lineHeight = headerLineHeight.sp,
+                fontSize = 36.sp,
+                lineHeight = 42.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(boxesGap))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            ProfilePinBoxes(
+            ProfilePinDots(
                 value = pin,
-                isWorking = isWorking,
                 isErrorState = isErrorState,
-                isInputFocused = isInputFocused,
-                cursorAlpha = cursorAlpha,
-                compactMode = shouldUseCompactLayout,
                 modifier = Modifier.graphicsLayer {
                     translationX = shakeOffset.value
                 }
             )
 
-            Spacer(modifier = Modifier.height(supportGap))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            ProfilePinDial(
+                page = dialPage,
+                pressedSlot = pressedSlot,
+                isFocused = isDialFocused,
+                isEmpty = pin.isEmpty(),
+                enabled = !isWorking,
+                onDigitClick = { slot -> enterDigit(slotDigit(slot), slot) },
+                onBackOrDeleteClick = ::deleteOrBack,
+                onTogglePageClick = ::togglePage
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
 
             Text(
                 text = supportText,
@@ -2365,10 +2388,10 @@ private fun ProfilePinOverlay(
                     .widthIn(max = ProfileSelectionSpacing.PinSupportMaxWidth)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 color = supportTextColor,
-                fontSize = supportFontSize.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                lineHeight = 24.sp
+                lineHeight = 22.sp
             )
 
             if (state is ProfilePinOverlayState.Unlock ||
@@ -2376,167 +2399,302 @@ private fun ProfilePinOverlay(
                 state is ProfilePinOverlayState.VerifyCurrentForRemove ||
                 state is ProfilePinOverlayState.VerifyCurrentForDelete
             ) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.profile_pin_overlay_forgot_hint),
                     modifier = Modifier.widthIn(max = ProfileSelectionSpacing.PinSupportMaxWidth),
                     color = NuvioTheme.colors.TextTertiary,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    lineHeight = 20.sp
+                    lineHeight = 18.sp
                 )
             }
-
-            Spacer(modifier = Modifier.height(backHintGap))
-
-            Text(
-                text = stringResource(R.string.profile_pin_overlay_back_hint),
-                color = NuvioTheme.colors.TextTertiary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-
-            Spacer(modifier = Modifier.height(contentBottomPadding))
         }
-
-        val pinFieldLabel = stringResource(R.string.profile_pin_enter)
-
-        BasicTextField(
-            value = pin,
-            onValueChange = { value ->
-                if (!isWorking) {
-                    pin = value.filter(Char::isDigit).take(ProfilePinLength)
-                    if (!errorMessage.isNullOrEmpty()) onClearError()
-                    if (!isSingleEntryMode) internalErrorMessage = null
-                }
-            },
-            modifier = Modifier
-                .size(NuvioTheme.spacing.hairline)
-                .graphicsLayer { alpha = 0f }
-                .semantics { contentDescription = pinFieldLabel }
-                .focusRequester(focusRequester)
-                .onFocusChanged { state ->
-                    isInputFocused = state.isFocused
-                },
-            singleLine = true,
-            textStyle = TextStyle(color = Color.Transparent, textDirection = TextDirection.Content),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.NumberPassword,
-                imeAction = ImeAction.Done,
-                showKeyboardOnFocus = false
-            ),
-            cursorBrush = SolidColor(Color.Transparent)
-        )
     }
 }
 
 @Composable
-private fun ProfilePinBoxes(
+private fun ProfilePinDots(
     value: String,
-    isWorking: Boolean,
     isErrorState: Boolean,
-    isInputFocused: Boolean,
-    cursorAlpha: Float,
-    compactMode: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val boxSize by animateDpAsState(
-        targetValue = if (compactMode) 90.dp else ProfileSelectionSpacing.PinBoxSize,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinBoxSize"
-    )
-    val boxGap by animateDpAsState(
-        targetValue = if (compactMode) 10.dp else ProfileSelectionSpacing.PinBoxGap,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinBoxGap"
-    )
-    val activeCursorHeight by animateDpAsState(
-        targetValue = if (compactMode) 28.dp else 40.dp,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinCursorHeight"
-    )
-    val dotSize by animateDpAsState(
-        targetValue = if (compactMode) NuvioTheme.spacing.md else NuvioTheme.spacing.lg,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinDotSize"
-    )
-
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(boxGap),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        repeat(ProfilePinLength) { index ->
-            val isFilled = index < value.length
-            val isActive = index == value.length.coerceAtMost(ProfilePinLength - 1) &&
-                value.length < ProfilePinLength &&
-                isInputFocused &&
-                !isWorking
-            val borderColor by animateColorAsState(
-                targetValue = when {
-                    isErrorState -> Color(0xFFE35D5D)
-                    isFilled -> Color.White.copy(alpha = 0.92f)
-                    isActive -> Color.White
-                    else -> Color.White.copy(alpha = 0.72f)
-                },
-                animationSpec = tween(140),
-                label = "pinBoxBorder"
-            )
-            val backgroundColor by animateColorAsState(
-                targetValue = when {
-                    isErrorState -> Color(0xFF311818).copy(alpha = 0.76f)
-                    isFilled -> Color.White.copy(alpha = 0.07f)
-                    isActive -> Color.White.copy(alpha = 0.04f)
-                    else -> Color.Transparent
-                },
-                animationSpec = tween(140),
-                label = "pinBoxBackground"
-            )
-            val borderWidth by animateDpAsState(
-                targetValue = if (isActive || isErrorState) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
-                animationSpec = tween(140),
-                label = "pinBoxBorderWidth"
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(boxSize)
-                    .clip(RoundedCornerShape(NuvioTheme.radii.xxs))
-                    .background(backgroundColor)
-                    .border(
-                        border = if (isActive && !isErrorState) {
-                            NuvioTheme.focusRing.border(borderWidth)
-                        } else {
-                            BorderStroke(borderWidth, borderColor)
-                        },
-                        shape = RoundedCornerShape(NuvioTheme.radii.xxs)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    isFilled -> {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(ProfilePinLength) { index ->
+                val isFilled = index < value.length
+                val dotColor by animateColorAsState(
+                    targetValue = when {
+                        isErrorState -> Color(0xFFE35D5D)
+                        isFilled -> NuvioTheme.colors.TextPrimary
+                        else -> NuvioTheme.colors.TextTertiary
+                    },
+                    animationSpec = tween(140),
+                    label = "pinDotColor"
+                )
+                Box(
+                    modifier = Modifier.size(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isFilled) {
                         Box(
                             modifier = Modifier
-                                .size(dotSize)
+                                .size(16.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(dotColor)
                         )
-                    }
-
-                    isActive -> {
+                    } else {
                         Box(
                             modifier = Modifier
-                                .width(NuvioTheme.spacing.xxs)
-                                .height(activeCursorHeight)
-                                .background(Color.White.copy(alpha = cursorAlpha))
+                                .width(22.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(dotColor.copy(alpha = 0.72f))
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ProfilePinDial(
+    page: Int,
+    pressedSlot: PinDialSlot?,
+    isFocused: Boolean,
+    isEmpty: Boolean,
+    enabled: Boolean,
+    onDigitClick: (PinDialSlot) -> Unit,
+    onBackOrDeleteClick: () -> Unit,
+    onTogglePageClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dialSize = 236.dp
+    val innerSize = 104.dp
+    val armOffset = 74.dp
+    val ringColor by animateColorAsState(
+        targetValue = if (isFocused) {
+            NuvioTheme.colors.Border.copy(alpha = 0.95f)
+        } else {
+            NuvioTheme.colors.Border.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(150),
+        label = "pinDialRing"
+    )
+
+    val centerDigit = if (page == 1) "0" else "5"
+    val upDigit = if (page == 1) "1" else "6"
+    val rightDigit = if (page == 1) "2" else "7"
+    val downDigit = if (page == 1) "3" else "8"
+    val leftDigit = if (page == 1) "4" else "9"
+    val backLabel = stringResource(if (isEmpty) R.string.action_back else R.string.action_delete)
+    val pageLabel = if (page == 1) "5–9" else "0–4"
+
+    Column(
+        modifier = modifier.width(284.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                modifier = Modifier
+                    .size(dialSize)
+                    .clip(CircleShape)
+                    .background(Color(0xFF23262B).copy(alpha = 0.94f), CircleShape)
+                    .border(
+                        border = if (isFocused) {
+                            NuvioTheme.focusRing.border(1.5.dp)
+                        } else {
+                            BorderStroke(1.5.dp, ringColor)
+                        },
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                // Up
+                PinDialDigit(
+                    label = upDigit,
+                    isPressed = pressedSlot == PinDialSlot.Up,
+                    fontSize = 24f,
+                    size = 54.dp,
+                    enabled = enabled,
+                    modifier = Modifier.offset(y = -armOffset),
+                    onClick = { onDigitClick(PinDialSlot.Up) }
+                )
+                // Down
+                PinDialDigit(
+                    label = downDigit,
+                    isPressed = pressedSlot == PinDialSlot.Down,
+                    fontSize = 24f,
+                    size = 54.dp,
+                    enabled = enabled,
+                    modifier = Modifier.offset(y = armOffset),
+                    onClick = { onDigitClick(PinDialSlot.Down) }
+                )
+                // Left
+                PinDialDigit(
+                    label = leftDigit,
+                    isPressed = pressedSlot == PinDialSlot.Left,
+                    fontSize = 24f,
+                    size = 54.dp,
+                    enabled = enabled,
+                    modifier = Modifier.offset(x = -armOffset),
+                    onClick = { onDigitClick(PinDialSlot.Left) }
+                )
+                // Right
+                PinDialDigit(
+                    label = rightDigit,
+                    isPressed = pressedSlot == PinDialSlot.Right,
+                    fontSize = 24f,
+                    size = 54.dp,
+                    enabled = enabled,
+                    modifier = Modifier.offset(x = armOffset),
+                    onClick = { onDigitClick(PinDialSlot.Right) }
+                )
+
+                // Center circle
+                val centerBg by animateColorAsState(
+                    targetValue = if (pressedSlot == PinDialSlot.Center) {
+                        NuvioTheme.colors.FocusBackground
+                    } else {
+                        Color(0xFF17191D)
+                    },
+                    animationSpec = tween(120),
+                    label = "pinDialCenterBg"
+                )
+                Box(
+                    modifier = Modifier
+                        .size(innerSize)
+                        .clip(CircleShape)
+                        .background(centerBg, CircleShape)
+                        .border(BorderStroke(1.5.dp, ringColor), CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = enabled,
+                            onClick = { onDigitClick(PinDialSlot.Center) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = centerDigit,
+                        color = NuvioTheme.colors.TextPrimary,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onBackOrDeleteClick
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = backLabel,
+                    tint = NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = backLabel,
+                    color = NuvioTheme.colors.TextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onTogglePageClick
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = pageLabel,
+                    color = NuvioTheme.colors.TextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = pageLabel,
+                    tint = NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinDialDigit(
+    label: String,
+    isPressed: Boolean,
+    fontSize: Float,
+    size: Dp,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isPressed) {
+            NuvioTheme.colors.FocusBackground
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(110),
+        label = "pinDialDigitBg"
+    )
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bgColor, CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = NuvioTheme.colors.TextPrimary,
+            fontSize = fontSize.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
