@@ -1153,6 +1153,7 @@ open class MainActivity : ComponentActivity() {
                                         itemId = contentId,
                                         itemType = contentType,
                                         returnToHomeOnBack = true,
+                                        playOnLoad = true,
                                     )
                                 ) {
                                     launchSingleTop = true

@@ -41,6 +41,12 @@ class TvCastCoordinator @Inject constructor(
     @Volatile
     private var pendingSeekTargetKey: String? = null
 
+    @Volatile
+    private var pendingLaunchRequest: CastPlayRequest? = null
+
+    @Volatile
+    private var pendingLaunchAtMs: Long = 0L
+
     val deviceName: String
         get() = Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "Nuvio TV"
 
@@ -50,6 +56,8 @@ class TvCastCoordinator @Inject constructor(
     }
 
     fun submitPlayRequest(request: CastPlayRequest) {
+        pendingLaunchRequest = request
+        pendingLaunchAtMs = android.os.SystemClock.elapsedRealtime()
         if (request.positionMs > 0L) {
             pendingSeekPositionMs = request.positionMs
             pendingSeekTargetKey = request.videoId ?: request.streamUrl ?: request.contentId
@@ -81,6 +89,7 @@ class TvCastCoordinator @Inject constructor(
 
     fun registerPlayer(handle: TvCastPlayerHandle) {
         activePlayer = handle
+        pendingLaunchRequest = null
     }
 
     fun unregisterPlayer(handle: TvCastPlayerHandle) {
@@ -90,7 +99,36 @@ class TvCastCoordinator @Inject constructor(
     }
 
     fun getStatus(): CastStatusResponse {
-        val handle = activePlayer ?: return CastStatusResponse(deviceName = deviceName, isActive = false)
+        val handle = activePlayer
+        if (handle == null) {
+            val pending = pendingLaunchRequest
+            if (pending != null && android.os.SystemClock.elapsedRealtime() - pendingLaunchAtMs < 30_000L) {
+                val subtitle = if (pending.season != null && pending.episode != null) {
+                    buildString {
+                        append("S${pending.season} E${pending.episode}")
+                        pending.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" • $it") }
+                    }
+                } else {
+                    pending.episodeTitle?.takeIf { it.isNotBlank() }
+                }
+                return CastStatusResponse(
+                    deviceName = deviceName,
+                    isActive = true,
+                    isPlaying = false,
+                    title = pending.contentName?.takeIf { it.isNotBlank() } ?: pending.title,
+                    subtitle = subtitle,
+                    poster = pending.poster,
+                    positionMs = pending.positionMs,
+                    durationMs = 0L,
+                    contentId = pending.contentId,
+                    contentType = pending.contentType,
+                    season = pending.season,
+                    episode = pending.episode,
+                )
+            }
+            pendingLaunchRequest = null
+            return CastStatusResponse(deviceName = deviceName, isActive = false)
+        }
         return runOnMainSync {
             handle.currentStatus(deviceName)
         } ?: CastStatusResponse(deviceName = deviceName, isActive = false)
