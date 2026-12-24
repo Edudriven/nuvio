@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +82,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -872,7 +874,7 @@ open class MainActivity : ComponentActivity() {
                     } else {
 
                     val shouldShowProfileSelection =
-                        !hasSelectedProfileThisSession && (profiles.size > 1 || activeProfileHasPin)
+                        !hasSelectedProfileThisSession && (profileSwitchedManually || profiles.size > 1 || activeProfileHasPin)
 
                     if (shouldShowProfileSelection) {
                         startupDestination = if (splashTriggered) StartupDestination.Loading else StartupDestination.ProfileSelection
@@ -896,6 +898,7 @@ open class MainActivity : ComponentActivity() {
                                 }
                             },
                             onProfileSelected = {
+                                profileSwitchedManually = false
                                 hasSelectedProfileThisSession = true
                                 if (authManager.authState.value is AuthState.FullAccount) {
                                     startupSyncService.requestSyncNow()
@@ -2007,7 +2010,7 @@ private fun LegacySidebarScaffold(
                     discoverIsRoot = Screen.Discover.route in rootRoutes
                 )
             }
-            if (currentRoute == Screen.Home.route && showProfileSelector && activeProfileName.isNotEmpty()) {
+            if (currentRoute == Screen.Home.route && activeProfileName.isNotEmpty()) {
                 HomeProfileAvatarPill(
                     activeProfileName = activeProfileName,
                     activeProfileColorHex = activeProfileColorHex,
@@ -2016,6 +2019,7 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg)
+                        .zIndex(10f)
                         .focusProperties { canFocus = drawerState.currentValue == DrawerValue.Closed }
                 )
             }
@@ -2595,22 +2599,23 @@ private fun ModernSidebarScaffold(
                     }
                 )
             }
+        }
 
-            if (currentRoute == Screen.Home.route && showProfileSelector && activeProfileName.isNotEmpty()) {
-                HomeProfileAvatarPill(
-                    activeProfileName = activeProfileName,
-                    activeProfileColorHex = activeProfileColorHex,
-                    activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
-                    onClick = onSwitchProfile,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg)
-                        .focusProperties { canFocus = !isSidebarExpanded }
-                        .graphicsLayer {
-                            alpha = 1f - sidebarExpandProgressState.value
-                        }
-                )
-            }
+        if (currentRoute == Screen.Home.route && activeProfileName.isNotEmpty()) {
+            HomeProfileAvatarPill(
+                activeProfileName = activeProfileName,
+                activeProfileColorHex = activeProfileColorHex,
+                activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
+                onClick = onSwitchProfile,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg)
+                    .zIndex(10f)
+                    .focusProperties { canFocus = !isSidebarExpanded }
+                    .graphicsLayer {
+                        alpha = 1f - sidebarExpandProgressState.value
+                    }
+            )
         }
     }
 }
@@ -2630,13 +2635,13 @@ private fun HomeProfileAvatarPill(
     val containerColor = if (isFocused) {
         NuvioTheme.colors.FocusBackground
     } else {
-        Color(0xFF1C1C1E).copy(alpha = 0.78f)
+        Color(0xFF1C1C1E).copy(alpha = 0.85f)
     }
     val borderWidth = if (isFocused) NuvioTheme.spacing.xxs else NuvioStrokes.tokens.hairline
     val borderColor = if (isFocused) {
         NuvioTheme.colors.FocusRing
     } else {
-        NuvioTheme.colors.Border.copy(alpha = 0.65f)
+        NuvioTheme.colors.Border.copy(alpha = 0.75f)
     }
 
     Box(
@@ -2644,8 +2649,7 @@ private fun HomeProfileAvatarPill(
             .clip(pillShape)
             .background(color = containerColor, shape = pillShape)
             .border(width = borderWidth, color = borderColor, shape = pillShape)
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .clickable(onClick = onClick)
             .semantics { role = Role.Button }
             .animateContentSize(animationSpec = tween(durationMillis = 180))
@@ -2672,7 +2676,7 @@ private fun HomeProfileAvatarPill(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.padding(end = 4.dp)) {
+                    Column(modifier = Modifier.padding(end = 6.dp)) {
                         Text(
                             text = activeProfileName,
                             style = androidx.tv.material3.MaterialTheme.typography.labelLarge.copy(
@@ -2690,6 +2694,12 @@ private fun HomeProfileAvatarPill(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = stringResource(R.string.home_switch_profile),
+                        tint = NuvioTheme.colors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
