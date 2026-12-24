@@ -49,7 +49,8 @@ class WatchedItemsSyncService @Inject constructor(
     private val traktSettingsDataStore: TraktSettingsDataStore,
     private val profileManager: ProfileManager,
     private val syncClientIdentity: SyncClientIdentity,
-    private val mutationStore: WatchStateMutationStore
+    private val mutationStore: WatchStateMutationStore,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val deltaSyncMutex = Mutex()
     private val outboundSyncMutexes = ConcurrentHashMap<Int, Mutex>()
@@ -169,6 +170,7 @@ class WatchedItemsSyncService @Inject constructor(
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_watched_items", params)
             }
+            realtimeSyncBus.notifyPushed(RealtimeSyncScope.WATCHED_ITEMS, profileId)
 
             mutationStore.acknowledgeWatchedUpserts(items, profileId)
             Log.d(TAG, "Pushed ${items.size} watched items to remote for profile $profileId")

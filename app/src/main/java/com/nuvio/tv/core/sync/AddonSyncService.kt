@@ -24,7 +24,8 @@ class AddonSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val addonPreferences: AddonPreferences,
     private val profileManager: ProfileManager,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private suspend fun <T> withJwtRefreshRetry(block: suspend () -> T): T {
         return try {
@@ -77,6 +78,7 @@ class AddonSyncService @Inject constructor(
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_addons", params)
             }
+            realtimeSyncBus.notifyPushed(RealtimeSyncScope.ADDONS, profileId)
 
             Log.d(TAG, "Pushed ${localUrls.size} addons to remote for profile $profileId")
             Result.success(Unit)

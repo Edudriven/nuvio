@@ -1448,6 +1448,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        startupSyncService.setRealtimeForeground(true)
         ambientIdleController.dismiss()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
         val firstResume = isFirstResumeAfterCreate
@@ -1497,6 +1498,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        startupSyncService.setRealtimeForeground(false)
         super.onPause()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = false
     }

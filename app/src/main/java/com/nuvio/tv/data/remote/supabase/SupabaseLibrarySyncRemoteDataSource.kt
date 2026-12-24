@@ -27,7 +27,8 @@ import javax.inject.Singleton
 class SupabaseLibrarySyncRemoteDataSource @Inject constructor(
     private val authManager: AuthManager,
     private val postgrest: Postgrest,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val realtimeSyncBus: com.nuvio.tv.core.sync.RealtimeSyncBus
 ) : LibrarySyncRemoteDataSource {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -98,6 +99,7 @@ class SupabaseLibrarySyncRemoteDataSource @Inject constructor(
                 postgrest.rpc("sync_push_library_items", params)
             }
         }
+        realtimeSyncBus.notifyPushed(com.nuvio.tv.core.sync.RealtimeSyncScope.LIBRARY, profileId)
     }
 
     override suspend fun deleteItems(
@@ -117,6 +119,7 @@ class SupabaseLibrarySyncRemoteDataSource @Inject constructor(
                 postgrest.rpc("sync_delete_library_items", params)
             }
         }
+        realtimeSyncBus.notifyPushed(com.nuvio.tv.core.sync.RealtimeSyncScope.LIBRARY, profileId)
     }
 
     private suspend fun <T> withJwtRefreshRetry(block: suspend () -> T): T {

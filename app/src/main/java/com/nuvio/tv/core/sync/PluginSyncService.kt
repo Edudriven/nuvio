@@ -27,7 +27,8 @@ class PluginSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val pluginDataStore: PluginDataStore,
     private val profileManager: ProfileManager,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private suspend fun <T> withJwtRefreshRetry(block: suspend () -> T): T {
         return try {
@@ -88,6 +89,7 @@ class PluginSyncService @Inject constructor(
             withJwtRefreshRetry {
                 postgrest.rpc("sync_push_plugins", params)
             }
+            realtimeSyncBus.notifyPushed(RealtimeSyncScope.PLUGINS, profileId)
 
             Log.d(TAG, "Pushed ${localRepos.size} plugin repos to remote for profile $profileId")
             Result.success(Unit)

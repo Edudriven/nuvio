@@ -77,7 +77,8 @@ class HomeCatalogSettingsSyncService @Inject constructor(
     private val profileManager: ProfileManager,
     private val addonRepository: AddonRepository,
     private val collectionsDataStore: CollectionsDataStore,
-    private val syncClientIdentity: SyncClientIdentity
+    private val syncClientIdentity: SyncClientIdentity,
+    private val realtimeSyncBus: RealtimeSyncBus
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json {
@@ -211,6 +212,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
             postgrest.rpc("sync_push_home_catalog_settings", params)
         }
         cachedSharedSettings = CachedSharedSettings(scope = syncScope, settingsJson = jsonElement)
+        realtimeSyncBus.notifyPushed(RealtimeSyncScope.HOME_CATALOG_SETTINGS, syncScope.profileId)
     }
 
     private suspend fun fetchRemoteBlob(profileId: Int): SupabaseHomeCatalogSettingsBlob? {
