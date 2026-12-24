@@ -1,4 +1,4 @@
-name: PR Full Debug Build
+name: Build & Release Android TV APK
 
 on:
   push:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   full-debug-build:
-    name: Build fullDebug APK
+    name: Build fullRelease APKs
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
