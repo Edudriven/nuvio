@@ -105,6 +105,7 @@ class PlayerViewModel @Inject constructor(
     private val usenetSourceSettings: com.nuvio.tv.core.usenet.UsenetSourceSettings,
     partyRepository: com.nuvio.tv.core.party.PartyRepository,
     profileManager: com.nuvio.tv.core.profile.ProfileManager,
+    val tvCastCoordinator: com.nuvio.tv.core.cast.TvCastCoordinator,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 

@@ -305,6 +305,80 @@ fun PlayerScreen(
     val currentOnBackPress by rememberUpdatedState(onBackPress)
     val currentOnPlayRecommendation by rememberUpdatedState(onPlayRecommendation)
     val currentOnOpenRecommendationDetails by rememberUpdatedState(onOpenRecommendationDetails)
+
+    DisposableEffect(viewModel) {
+        val handle = object : com.nuvio.tv.core.cast.TvCastPlayerHandle {
+            override fun currentStatus(deviceName: String): com.nuvio.tv.core.cast.CastStatusResponse {
+                val state = viewModel.uiState.value
+                val timeline = viewModel.playbackTimeline.value
+                val displayTitle = state.contentName?.takeIf { it.isNotBlank() } ?: state.title
+                val subtitle = if (state.currentSeason != null && state.currentEpisode != null) {
+                    buildString {
+                        append("S${state.currentSeason} E${state.currentEpisode}")
+                        state.currentEpisodeTitle?.takeIf { it.isNotBlank() }?.let { append(" • $it") }
+                    }
+                } else {
+                    state.currentEpisodeTitle?.takeIf { it.isNotBlank() }
+                }
+                return com.nuvio.tv.core.cast.CastStatusResponse(
+                    deviceName = deviceName,
+                    isActive = !state.playbackEnded,
+                    isPlaying = state.isPlaying,
+                    title = displayTitle,
+                    subtitle = subtitle,
+                    poster = state.poster,
+                    positionMs = timeline.currentPosition,
+                    durationMs = timeline.duration,
+                    contentId = state.contentId,
+                    contentType = state.contentType,
+                    season = state.currentSeason,
+                    episode = state.currentEpisode,
+                )
+            }
+
+            override fun play() {
+                viewModel.onEvent(PlayerEvent.OnSetPlaybackPaused(false))
+            }
+
+            override fun pause() {
+                viewModel.onEvent(PlayerEvent.OnSetPlaybackPaused(true))
+            }
+
+            override fun togglePlayPause() {
+                viewModel.onEvent(PlayerEvent.OnPlayPause)
+            }
+
+            override fun seekTo(positionMs: Long) {
+                viewModel.onEvent(PlayerEvent.OnSeekTo(positionMs))
+            }
+
+            override fun seekBy(deltaMs: Long) {
+                viewModel.onEvent(PlayerEvent.OnSeekBy(deltaMs))
+            }
+
+            override fun stop() {
+                exitPlayer()
+            }
+        }
+        viewModel.tvCastCoordinator.registerPlayer(handle)
+        onDispose {
+            viewModel.tvCastCoordinator.unregisterPlayer(handle)
+        }
+    }
+
+    val castTimeline by viewModel.playbackTimeline.collectAsState()
+    LaunchedEffect(castTimeline.duration, uiState.currentVideoId) {
+        if (castTimeline.duration > 0L) {
+            val seekMs = viewModel.tvCastCoordinator.consumePendingSeekMs(
+                videoId = uiState.currentVideoId,
+                streamUrl = uiState.currentStreamUrl,
+                contentId = uiState.contentId,
+            )
+            if (seekMs != null && seekMs > 0L) {
+                viewModel.onEvent(PlayerEvent.OnSeekTo(seekMs))
+            }
+        }
+    }
     val nextEpisodeForEndPrompt = uiState.nextEpisode?.takeIf {
         it.hasAired && !(it.released.isNullOrBlank() && it.available == false)
     }
