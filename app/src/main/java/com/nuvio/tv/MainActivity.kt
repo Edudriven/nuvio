@@ -2004,6 +2004,18 @@ private fun LegacySidebarScaffold(
                     discoverIsRoot = Screen.Discover.route in rootRoutes
                 )
             }
+            if (currentRoute == Screen.Home.route && showProfileSelector && activeProfileName.isNotEmpty()) {
+                HomeProfileAvatarPill(
+                    activeProfileName = activeProfileName,
+                    activeProfileColorHex = activeProfileColorHex,
+                    activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
+                    onClick = onSwitchProfile,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg)
+                        .focusProperties { canFocus = drawerState.currentValue == DrawerValue.Closed }
+                )
+            }
         }
     }
 }
@@ -2579,6 +2591,109 @@ private fun ModernSidebarScaffold(
                         pendingSidebarFocusRequest = true
                     }
                 )
+            }
+
+            if (currentRoute == Screen.Home.route && showProfileSelector && activeProfileName.isNotEmpty()) {
+                HomeProfileAvatarPill(
+                    activeProfileName = activeProfileName,
+                    activeProfileColorHex = activeProfileColorHex,
+                    activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
+                    onClick = onSwitchProfile,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg)
+                        .focusProperties { canFocus = !isSidebarExpanded }
+                        .graphicsLayer {
+                            alpha = 1f - sidebarExpandProgressState.value
+                        }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeProfileAvatarPill(
+    activeProfileName: String,
+    activeProfileColorHex: String,
+    activeProfileAvatarImageUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val pillShape = RoundedCornerShape(NuvioRadii.tokens.full)
+    val controlHeight = NuvioTheme.sizes.player.control
+    val avatarSize = (controlHeight - 8.dp).coerceAtLeast(28.dp)
+
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = pillShape),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color(0xFF1C1C1E).copy(alpha = 0.78f),
+            focusedContainerColor = NuvioTheme.colors.FocusBackground
+        ),
+        border = androidx.tv.material3.ClickableSurfaceDefaults.border(
+            border = androidx.tv.material3.Border(
+                border = androidx.compose.foundation.BorderStroke(
+                    width = NuvioStrokes.tokens.hairline,
+                    color = NuvioTheme.colors.Border.copy(alpha = 0.65f)
+                ),
+                shape = pillShape
+            ),
+            focusedBorder = androidx.tv.material3.Border(
+                border = androidx.compose.foundation.BorderStroke(
+                    width = NuvioTheme.spacing.xxs,
+                    color = NuvioTheme.colors.FocusRing
+                ),
+                shape = pillShape
+            )
+        ),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        modifier = modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .animateContentSize(animationSpec = tween(durationMillis = 180))
+    ) {
+        Row(
+            modifier = Modifier
+                .height(controlHeight)
+                .padding(horizontal = if (isFocused) 10.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProfileAvatarCircle(
+                name = activeProfileName,
+                colorHex = activeProfileColorHex,
+                size = avatarSize,
+                avatarImageUrl = activeProfileAvatarImageUrl,
+                imageCrossfade = false
+            )
+            AnimatedVisibility(
+                visible = isFocused,
+                enter = fadeIn(animationSpec = tween(durationMillis = 150)) +
+                    expandHorizontally(animationSpec = tween(durationMillis = 180)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 120)) +
+                    shrinkHorizontally(animationSpec = tween(durationMillis = 150))
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.padding(end = 4.dp)) {
+                        Text(
+                            text = activeProfileName,
+                            style = androidx.tv.material3.MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = NuvioTheme.colors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.home_switch_profile),
+                            style = androidx.tv.material3.MaterialTheme.typography.labelSmall,
+                            color = NuvioTheme.colors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

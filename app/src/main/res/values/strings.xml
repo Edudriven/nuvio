@@ -3671,4 +3671,5 @@
         <item quantity="one">%d clip</item>
         <item quantity="other">%d clips</item>
     </plurals>
+    <string name="home_switch_profile">Switch profile</string>
 </resources>
