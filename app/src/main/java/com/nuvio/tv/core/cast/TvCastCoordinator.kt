@@ -45,8 +45,8 @@ class TvCastCoordinator @Inject constructor(
         get() = Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "Nuvio TV"
 
     fun currentAccountHash(): String? {
-        if (authManager.authState.value !is AuthState.FullAccount) return null
-        return castAccountHash(authManager.getEffectiveUserId())
+        val userId = (authManager.authState.value as? AuthState.FullAccount)?.userId ?: return null
+        return castAccountHash(userId)
     }
 
     fun submitPlayRequest(request: CastPlayRequest) {

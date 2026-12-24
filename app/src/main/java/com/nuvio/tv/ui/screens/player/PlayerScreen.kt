@@ -326,10 +326,10 @@ fun PlayerScreen(
                     isPlaying = state.isPlaying,
                     title = displayTitle,
                     subtitle = subtitle,
-                    poster = state.poster,
+                    poster = viewModel.controller.poster ?: state.backdrop,
                     positionMs = timeline.currentPosition,
                     durationMs = timeline.duration,
-                    contentId = state.contentId,
+                    contentId = viewModel.controller.contentId,
                     contentType = state.contentType,
                     season = state.currentSeason,
                     episode = state.currentEpisode,
@@ -372,7 +372,7 @@ fun PlayerScreen(
             val seekMs = viewModel.tvCastCoordinator.consumePendingSeekMs(
                 videoId = uiState.currentVideoId,
                 streamUrl = uiState.currentStreamUrl,
-                contentId = uiState.contentId,
+                contentId = viewModel.controller.contentId,
             )
             if (seekMs != null && seekMs > 0L) {
                 viewModel.onEvent(PlayerEvent.OnSeekTo(seekMs))
