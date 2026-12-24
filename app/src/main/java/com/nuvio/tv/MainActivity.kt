@@ -362,6 +362,9 @@ open class MainActivity : ComponentActivity() {
     @Inject
     lateinit var rewatchConsentRepository: SimklRewatchConsentRepository
 
+    @Inject
+    lateinit var tvCastCoordinator: com.nuvio.tv.core.cast.TvCastCoordinator
+
     private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
     private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
 
@@ -413,6 +416,7 @@ open class MainActivity : ComponentActivity() {
         externalPlaybackTracker.activityLauncher = externalPlayerLauncher
 
         PluginRuntimeHooks.onActivityCreate(this)
+        com.nuvio.tv.core.cast.CastReceiverService.start(this)
 
         lifecycleScope.launch {
             addonRepository.installedAddonsLoaded.first { it }
@@ -1064,6 +1068,95 @@ open class MainActivity : ComponentActivity() {
                                         itemType = launchContentType
                                     )
                                 )
+                            }
+                        }
+                    }
+
+                    val pendingCast by tvCastCoordinator.pendingPlayRequest.collectAsState()
+                    LaunchedEffect(navController, layoutChosen, pendingCast) {
+                        val castRequest = pendingCast ?: return@LaunchedEffect
+                        if (!layoutChosen) return@LaunchedEffect
+                        tvCastCoordinator.consumePlayRequest() ?: return@LaunchedEffect
+                        val requestedProfileId = castRequest.profileId
+                        if (requestedProfileId != null &&
+                            requestedProfileId != profileManager.activeProfileId.value &&
+                            profileManager.profiles.value.any { it.id == requestedProfileId }
+                        ) {
+                            profileManager.setActiveProfile(requestedProfileId)
+                        }
+                        val streamUrl = castRequest.streamUrl?.trim().orEmpty()
+                        val contentId = castRequest.contentId?.trim().orEmpty()
+                        val contentType = castRequest.contentType?.trim().orEmpty().ifEmpty { "movie" }
+                        val title = castRequest.title.trim().ifEmpty {
+                            castRequest.contentName?.trim().orEmpty()
+                        }.ifEmpty { "Nuvio" }
+                        when {
+                            streamUrl.isNotEmpty() -> {
+                                navController.navigate(
+                                    Screen.Player.createRoute(
+                                        streamUrl = streamUrl,
+                                        title = title,
+                                        streamName = castRequest.streamName,
+                                        year = castRequest.year,
+                                        headers = castRequest.headers,
+                                        contentId = contentId.ifEmpty { null },
+                                        contentType = contentType,
+                                        contentName = castRequest.contentName,
+                                        poster = castRequest.poster,
+                                        backdrop = castRequest.backdrop,
+                                        logo = castRequest.logo,
+                                        videoId = castRequest.videoId,
+                                        season = castRequest.season,
+                                        episode = castRequest.episode,
+                                        episodeTitle = castRequest.episodeTitle,
+                                        bingeGroup = castRequest.bingeGroup,
+                                        returnToDetailOnBack = contentId.isNotEmpty(),
+                                        returnToHomeOnBack = true,
+                                        filename = castRequest.filename,
+                                        videoSize = castRequest.videoSize,
+                                        addonName = castRequest.addonName,
+                                        addonLogo = castRequest.addonLogo,
+                                        streamDescription = castRequest.streamDescription,
+                                        infoHash = castRequest.infoHash,
+                                        fileIdx = castRequest.fileIdx,
+                                        sources = castRequest.sources,
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
+                            }
+                            !castRequest.videoId.isNullOrBlank() -> {
+                                navController.navigate(
+                                    Screen.Stream.createRoute(
+                                        videoId = castRequest.videoId,
+                                        contentType = contentType,
+                                        title = title,
+                                        poster = castRequest.poster,
+                                        backdrop = castRequest.backdrop,
+                                        logo = castRequest.logo,
+                                        season = castRequest.season,
+                                        episode = castRequest.episode,
+                                        episodeName = castRequest.episodeTitle,
+                                        year = castRequest.year,
+                                        contentId = contentId.ifEmpty { null },
+                                        contentName = castRequest.contentName,
+                                        returnToDetailOnBack = contentId.isNotEmpty(),
+                                        returnToHomeOnBack = true,
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
+                            }
+                            contentId.isNotEmpty() -> {
+                                navController.navigate(
+                                    Screen.Detail.createRoute(
+                                        itemId = contentId,
+                                        itemType = contentType,
+                                        returnToHomeOnBack = true,
+                                    )
+                                ) {
+                                    launchSingleTop = true
+                                }
                             }
                         }
                     }
