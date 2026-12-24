@@ -543,11 +543,31 @@ open class MainActivity : ComponentActivity() {
                 profilePinStates[activeProfileId] == true
             }
 
+            val activeProfileReady by profileManager.activeProfileReady.collectAsState()
+            val pendingCast by tvCastCoordinator.pendingPlayRequest.collectAsState()
+            val hasPendingCast = pendingCast != null
+            val pendingCastProfileId = pendingCast?.profileId
+            val isWaitingForCastProfileSwitch = pendingCastProfileId != null &&
+                (!activeProfileReady || (pendingCastProfileId != activeProfileId && profiles.any { it.id == pendingCastProfileId }))
+
+            LaunchedEffect(pendingCast, profiles, activeProfileId, activeProfileReady) {
+                if (!activeProfileReady) return@LaunchedEffect
+                val targetProfileId = pendingCast?.profileId ?: return@LaunchedEffect
+                if (targetProfileId != activeProfileId && profiles.any { it.id == targetProfileId }) {
+                    profileManager.setActiveProfile(targetProfileId)
+                }
+            }
+
             var profileSwitchedManually by remember { mutableStateOf(false) }
             val shouldAutoSelectProfile = rememberLastProfileEnabled &&
                 hasEverSelectedProfile && !activeProfileHasPin &&
-                !hasSelectedProfileThisSession && !profileSwitchedManually
-            if (shouldAutoSelectProfile && !splashTriggered) {
+                !hasSelectedProfileThisSession && !profileSwitchedManually &&
+                !hasPendingCast
+            if (hasPendingCast) {
+                profileSwitchedManually = false
+                hasSelectedProfileThisSession = true
+                splashTriggered = true
+            } else if (shouldAutoSelectProfile && !splashTriggered) {
                 splashTriggered = true
                 hasSelectedProfileThisSession = true
             }
@@ -868,11 +888,22 @@ open class MainActivity : ComponentActivity() {
                     } else {
 
                     val shouldShowProfileSelection =
-                        !hasSelectedProfileThisSession && (profileSwitchedManually || profiles.size > 1 || activeProfileHasPin)
+                        !hasPendingCast &&
+                        !hasSelectedProfileThisSession &&
+                        (profileSwitchedManually || profiles.size > 1 || activeProfileHasPin)
 
                     if (shouldShowProfileSelection) {
                         startupDestination = if (splashTriggered) StartupDestination.Loading else StartupDestination.ProfileSelection
                         ProfileSelectionScreen(
+                            onBackPress = if (profileSwitchedManually || !activeProfileHasPin) {
+                                {
+                                    splashTriggered = false
+                                    profileSwitchedManually = false
+                                    hasSelectedProfileThisSession = true
+                                }
+                            } else {
+                                null
+                            },
                             onProfileClicked = {
                                 splashTriggered = true
                             },
@@ -899,7 +930,7 @@ open class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                    } else {
+                    } else if (!isWaitingForCastProfileSwitch) {
 
                     val layoutChosen = mainUiPrefs.hasChosenLayout
                     val prefsLoading = layoutChosen == null || !mainUiPrefs.experienceModeLoaded || installedAddons == null
@@ -1072,18 +1103,18 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val pendingCast by tvCastCoordinator.pendingPlayRequest.collectAsState()
-                    LaunchedEffect(navController, layoutChosen, pendingCast) {
+                    LaunchedEffect(navController, layoutChosen, pendingCast, activeProfileId, profiles) {
                         val castRequest = pendingCast ?: return@LaunchedEffect
                         if (!layoutChosen) return@LaunchedEffect
-                        tvCastCoordinator.consumePlayRequest() ?: return@LaunchedEffect
                         val requestedProfileId = castRequest.profileId
                         if (requestedProfileId != null &&
-                            requestedProfileId != profileManager.activeProfileId.value &&
-                            profileManager.profiles.value.any { it.id == requestedProfileId }
+                            requestedProfileId != activeProfileId &&
+                            profiles.any { it.id == requestedProfileId }
                         ) {
                             profileManager.setActiveProfile(requestedProfileId)
+                            return@LaunchedEffect
                         }
+                        tvCastCoordinator.consumePlayRequest() ?: return@LaunchedEffect
                         val streamUrl = castRequest.streamUrl?.trim().orEmpty()
                         val contentId = castRequest.contentId?.trim().orEmpty()
                         val contentType = castRequest.contentType?.trim().orEmpty().ifEmpty { "movie" }
@@ -1092,9 +1123,15 @@ open class MainActivity : ComponentActivity() {
                         }.ifEmpty { "Nuvio" }
                         Log.i(
                             "TvCast",
-                            "MainActivity handling castRequest: title=$title, contentId=$contentId, videoId=${castRequest.videoId}, hasStreamUrl=${streamUrl.isNotEmpty()}"
+                            "MainActivity handling castRequest: title=$title, contentId=$contentId, videoId=${castRequest.videoId}, profileId=$requestedProfileId, hasStreamUrl=${streamUrl.isNotEmpty()}"
                         )
                         runCatching {
+                            while (
+                                navController.currentDestination?.route?.startsWith("player/") == true ||
+                                navController.currentDestination?.route?.startsWith("stream/") == true
+                            ) {
+                                if (!navController.popBackStack()) break
+                            }
                             when {
                                 streamUrl.isNotEmpty() -> {
                                     navController.navigate(
@@ -1125,6 +1162,7 @@ open class MainActivity : ComponentActivity() {
                                             infoHash = castRequest.infoHash,
                                             fileIdx = castRequest.fileIdx,
                                             sources = castRequest.sources,
+                                            profileId = requestedProfileId,
                                         )
                                     ) {
                                         launchSingleTop = true
@@ -1147,6 +1185,7 @@ open class MainActivity : ComponentActivity() {
                                             contentName = castRequest.contentName,
                                             returnToDetailOnBack = contentId.isNotEmpty(),
                                             returnToHomeOnBack = true,
+                                            profileId = requestedProfileId,
                                         )
                                     ) {
                                         launchSingleTop = true

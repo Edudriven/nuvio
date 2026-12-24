@@ -64,7 +64,13 @@ class TvCastCoordinator @Inject constructor(
     }
 
     fun submitPlayRequest(request: CastPlayRequest) {
+        val previousPlayer = activePlayer
         activePlayer = null
+        if (previousPlayer != null) {
+            mainHandler.post {
+                runCatching { previousPlayer.pause() }
+            }
+        }
         pendingLaunchRequest = request
         pendingLaunchAtMs = android.os.SystemClock.elapsedRealtime()
         if (request.positionMs > 0L) {
