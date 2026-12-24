@@ -136,15 +136,18 @@ class ProfileManager internal constructor(
         usesPrimaryPlugins: Boolean = false,
         avatarId: String? = null
     ): UserProfile? {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > 24) return null
         val current = profiles.value
         if (current.size >= MAX_PROFILES) return null
+        if (current.any { it.name.trim().equals(trimmedName, ignoreCase = true) }) return null
 
         val usedIds = current.map { it.id }.toSet()
         val nextId = (2..MAX_PROFILES).firstOrNull { it !in usedIds } ?: return null
 
         val profile = UserProfile(
             id = nextId,
-            name = name.trim().ifEmpty { context.getString(R.string.profile_default_name, nextId) },
+            name = trimmedName,
             avatarColorHex = avatarColorHex,
             usesPrimaryAddons = usesPrimaryAddons,
             usesPrimaryPlugins = usesPrimaryPlugins,
