@@ -297,7 +297,12 @@ internal fun ModernHomeRowsList(
                 .focusRequester(contentFocusRequester)
                 .focusProperties {
                     onEnter = {
-                        focusRestorerRequester().takeIf { it != FocusRequester.Default }?.requestFocus()
+                        val primary = focusRestorerRequester().takeIf { it != FocusRequester.Default }
+                        val focused = runCatching { primary?.requestFocus() }.getOrNull() == true
+                        if (!focused) {
+                            val fallback = carouselRows.list.firstOrNull()?.key?.let { rowFocusRequesters[it] }
+                            runCatching { fallback?.requestFocus() }
+                        }
                     }
                 }
                 .onPreviewKeyEvent { event ->

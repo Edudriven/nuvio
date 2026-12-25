@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextStyle
@@ -97,6 +99,7 @@ internal fun DiscoverSection(
     watchedMovieIds: Set<String> = emptySet(),
     watchedSeriesIds: Set<String> = emptySet(),
     focusResults: Boolean,
+    requestInitialFocus: Boolean = false,
     showBuiltInHeader: Boolean = true,
     firstItemFocusRequester: FocusRequester,
     focusedItemIndexProvider: () -> Int,
@@ -117,7 +120,29 @@ internal fun DiscoverSection(
     val genres = selectedCatalog?.genres.orEmpty()
     var expandedPicker by remember { mutableStateOf<String?>(null) }
     val filterFocusRequester = remember { FocusRequester() }
+    val gridEntryFocusProxy = remember { DiscoverGridEntryFocusProxy() }
     var gridHasFocus by remember { mutableStateOf(false) }
+
+    // DiscoverScreen entry: land visible D-pad focus on the filter bar. Restore/return
+    // flows keep their own focus paths and must not be raced by this request.
+    LaunchedEffect(requestInitialFocus, shouldRestoreFocusedItem, blockFilterFocus) {
+        if (!requestInitialFocus || shouldRestoreFocusedItem || blockFilterFocus) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        runCatching { filterFocusRequester.requestFocus() }
+    }
+
+    // While the filter bar is blocked for a restore, a grid that cannot fulfill that
+    // restore (no results, or a saved index that no longer exists) must release the
+    // block, otherwise the filter bar stays unfocusable forever.
+    LaunchedEffect(blockFilterFocus, shouldRestoreFocusedItem, uiState.discoverResults.size) {
+        if (!blockFilterFocus) return@LaunchedEffect
+        val resultsEmpty = uiState.discoverResults.isEmpty()
+        val indexOutOfRange = !shouldRestoreFocusedItem ||
+            focusedItemIndexProvider() !in 0 until uiState.discoverResults.size
+        if (resultsEmpty || indexOutOfRange) {
+            onRestoreFocusedItemHandled()
+        }
+    }
 
     androidx.activity.compose.BackHandler(enabled = gridHasFocus) {
         try { filterFocusRequester.requestFocus() } catch (_: Exception) {}
@@ -132,6 +157,12 @@ internal fun DiscoverSection(
     val selectedTypeLabel = localizedTypeLabel(uiState.selectedDiscoverType)
     val selectedCatalogLabel = selectedCatalog?.catalogName ?: stringResource(R.string.discover_select_catalog)
     val selectedGenreLabel = uiState.selectedDiscoverGenre?.let { localizedGenreLabel(it) } ?: stringResource(R.string.discover_genre_default)
+    val hasDiscoverResults = uiState.discoverResults.isNotEmpty()
+    val onMoveDownToGrid: (() -> Boolean)? = if (hasDiscoverResults) {
+        { gridEntryFocusProxy.requestEntryFocus() }
+    } else {
+        null
+    }
 
     Column(
         modifier = modifier
@@ -167,6 +198,7 @@ internal fun DiscoverSection(
                     onSelectType(option.value)
                     expandedPicker = null
                 },
+                onMoveDown = onMoveDownToGrid,
                 blockFocus = blockFilterFocus
             )
 
@@ -184,6 +216,7 @@ internal fun DiscoverSection(
                     onSelectCatalog(option.value)
                     expandedPicker = null
                 },
+                onMoveDown = onMoveDownToGrid,
                 blockFocus = blockFilterFocus
             )
 
@@ -204,6 +237,7 @@ internal fun DiscoverSection(
                     onSelectGenre(option.value.takeUnless { it == "__default__" })
                     expandedPicker = null
                 },
+                onMoveDown = onMoveDownToGrid,
                 blockFocus = blockFilterFocus
             )
         }
@@ -245,6 +279,7 @@ internal fun DiscoverSection(
                     watchedMovieIds = watchedMovieIds,
                     watchedSeriesIds = watchedSeriesIds,
                     focusResults = focusResults,
+                    gridEntryFocusProxy = gridEntryFocusProxy,
                     firstItemFocusRequester = firstItemFocusRequester,
                     focusedItemIndexProvider = focusedItemIndexProvider,
                     shouldRestoreFocusedItem = shouldRestoreFocusedItem,
@@ -300,6 +335,7 @@ private fun DiscoverDropdownPicker(
     options: List<DiscoverOption>,
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (DiscoverOption) -> Unit,
+    onMoveDown: (() -> Boolean)? = null,
     blockFocus: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -341,6 +377,20 @@ private fun DiscoverDropdownPicker(
                 .onSizeChanged { anchorSize = it }
                 .onFocusChanged { state ->
                     isFocused = state.isFocused
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    // Down from a collapsed filter enters the grid deterministically instead of
+                    // relying on geometric focus search across the grid boundary.
+                    if (keyEvent.nativeKeyEvent.action == AndroidKeyEvent.ACTION_DOWN &&
+                        keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN &&
+                        !expanded &&
+                        onMoveDown != null
+                    ) {
+                        onMoveDown?.invoke()
+                        true
+                    } else {
+                        false
+                    }
                 }
                 .then(
                     if (blockFocus) Modifier.focusProperties { canFocus = false }
@@ -500,7 +550,8 @@ internal fun DiscoverGrid(
     onLoadMore: () -> Unit,
     onItemClick: (Int, MetaPreview) -> Unit,
     onItemLongPress: (MetaPreview) -> Unit = {},
-    filterKey: String = ""
+    filterKey: String = "",
+    gridEntryFocusProxy: DiscoverGridEntryFocusProxy? = null
 ) {
     val restoreFocusRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
@@ -594,6 +645,32 @@ internal fun DiscoverGrid(
 
     // Shared by focus restoration and fast-scroll landing.
     val itemFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+
+    // Drop requesters for indices that no longer exist so a stale, unattached requester
+    // can never be resolved as an entry target after the result list shrinks.
+    LaunchedEffect(items.size) {
+        itemFocusRequesters.keys.retainAll(items.indices)
+    }
+
+    // Deterministic Down-entry into the grid from the filter bar: prefer the saved focused
+    // tile, else the first visible content tile, and scroll it into view before requesting.
+    val gridEntryScope = rememberCoroutineScope()
+    val resolveGridEntryFocus = {
+        val targetIndex = focusedItemIndexProvider().takeIf { it in items.indices }
+            ?: gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index < items.size }?.index
+            ?: 0
+        gridEntryScope.launch {
+            if (targetIndex > 0) gridState.scrollToItem(targetIndex)
+            repeat(2) { withFrameNanos { } }
+            val requester = itemFocusRequesters.getOrPut(targetIndex) { FocusRequester() }
+            runCatching { requester.requestFocus() }
+        }
+        true
+    }
+    val latestResolveGridEntryFocus by rememberUpdatedState(resolveGridEntryFocus)
+    LaunchedEffect(gridEntryFocusProxy) {
+        gridEntryFocusProxy?.entryFocusHandler = { latestResolveGridEntryFocus() }
+    }
 
     // Column the user was navigating in at the moment fast-scroll engaged.
     // Captured on drag-start (see onFastScrollingChanged below) because the
@@ -734,6 +811,13 @@ private sealed class DiscoverGridAction {
     object ShowMore : DiscoverGridAction()
     object LoadMore : DiscoverGridAction()
     object Loading : DiscoverGridAction()
+}
+
+/** Lets DiscoverSection trigger the grid's deterministic entry focus without owning grid state. */
+internal class DiscoverGridEntryFocusProxy {
+    var entryFocusHandler: () -> Boolean = { false }
+
+    fun requestEntryFocus(): Boolean = runCatching { entryFocusHandler() }.getOrDefault(false)
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)

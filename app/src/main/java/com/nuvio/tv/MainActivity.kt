@@ -1525,6 +1525,7 @@ open class MainActivity : ComponentActivity() {
                         onFeedbackShown = updateViewModel::consumeFeedbackMessage
                     ) {
                         var profileIdBeforeSwitch by remember { mutableIntStateOf(activeProfileId) }
+                        var focusRestoreNonce by remember { mutableIntStateOf(0) }
                         val handleSwitchProfile = {
                             profileIdBeforeSwitch = activeProfileId
                             isProfileSwitcherOpen = true
@@ -1557,7 +1558,8 @@ open class MainActivity : ComponentActivity() {
                                         showProfileSelector = profiles.size > 1,
                                         onSwitchProfile = handleSwitchProfile,
                                         onNavigate = { optimisticRoute = it },
-                                        onExitApp = handleExitApp
+                                        onExitApp = handleExitApp,
+                                        focusRestoreNonce = focusRestoreNonce
                                     )
                                 } else {
                                     LegacySidebarScaffold(
@@ -1576,7 +1578,8 @@ open class MainActivity : ComponentActivity() {
                                         showProfileSelector = profiles.size > 1,
                                         onSwitchProfile = handleSwitchProfile,
                                         onNavigate = { optimisticRoute = it },
-                                        onExitApp = handleExitApp
+                                        onExitApp = handleExitApp,
+                                        focusRestoreNonce = focusRestoreNonce
                                     )
                                 }
                             }
@@ -1591,6 +1594,7 @@ open class MainActivity : ComponentActivity() {
                                     ProfileSelectionScreen(
                                         onBackPress = {
                                             isProfileSwitcherOpen = false
+                                            focusRestoreNonce++
                                         },
                                         onProfileClicked = {},
                                         onProfileSelectionFailed = {},
@@ -1608,6 +1612,8 @@ open class MainActivity : ComponentActivity() {
                                                 if (authManager.authState.value is AuthState.FullAccount) {
                                                     startupSyncService.requestSyncNow()
                                                 }
+                                            } else {
+                                                focusRestoreNonce++
                                             }
                                         }
                                     )
@@ -1919,7 +1925,8 @@ private fun LegacySidebarScaffold(
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
     onNavigate: (String) -> Unit,
-    onExitApp: () -> Unit
+    onExitApp: () -> Unit,
+    focusRestoreNonce: Int = 0
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
@@ -1999,6 +2006,16 @@ private fun LegacySidebarScaffold(
         sidebarHasFocus = drawerHasFocus
     )
 
+    LaunchedEffect(focusRestoreNonce) {
+        if (focusRestoreNonce > 0 && showSidebar) {
+            if (drawerState.currentValue == DrawerValue.Open) {
+                pendingSidebarFocusRequest = true
+            } else {
+                pendingContentFocusTransfer = true
+            }
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = { drawerValue ->
@@ -2023,7 +2040,7 @@ private fun LegacySidebarScaffold(
                             val closeKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                             if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
                                 drawerState.setValue(DrawerValue.Closed)
-                                pendingContentFocusTransfer = false
+                                pendingContentFocusTransfer = true
                                 true
                             } else {
                                 false
@@ -2364,7 +2381,8 @@ private fun ModernSidebarScaffold(
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
     onNavigate: (String) -> Unit,
-    onExitApp: () -> Unit
+    onExitApp: () -> Unit,
+    focusRestoreNonce: Int = 0
 ) {
     val showSidebar = currentRoute in rootRoutes
     val sidebarTokens = NuvioComponents.tokens.sidebar
@@ -2545,6 +2563,16 @@ private fun ModernSidebarScaffold(
         sidebarHasFocus = sidebarHasFocus
     )
 
+    LaunchedEffect(focusRestoreNonce) {
+        if (focusRestoreNonce > 0 && showSidebar) {
+            if (isSidebarExpanded) {
+                pendingSidebarFocusRequest = true
+            } else {
+                pendingContentFocusTransfer = true
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2703,7 +2731,7 @@ private fun ModernSidebarScaffold(
                             Key.DirectionRight, Key.DirectionLeft -> {
                                 val collapseKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                                 if (keyEvent.key == collapseKey) {
-                                    pendingContentFocusTransfer = false
+                                    pendingContentFocusTransfer = true
                                     sidebarCollapsePending = true
                                     true
                                 } else {

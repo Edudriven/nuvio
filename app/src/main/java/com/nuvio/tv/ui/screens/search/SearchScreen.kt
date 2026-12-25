@@ -140,6 +140,13 @@ private val NAVIGATION_KEYS = setOf(
     KeyEvent.KEYCODE_NUMPAD_ENTER
 )
 
+private val DIRECTIONAL_NAVIGATION_KEYS = setOf(
+    KeyEvent.KEYCODE_DPAD_UP,
+    KeyEvent.KEYCODE_DPAD_DOWN,
+    KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT
+)
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SearchScreen(
@@ -162,6 +169,7 @@ fun SearchScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val discoverFirstItemFocusRequester = remember { FocusRequester() }
     val recentClearHistoryFocusRequester = remember { FocusRequester() }
+    val firstRecentSearchFocusRequester = remember { FocusRequester() }
     val discoverButtonFocusRequester = remember { FocusRequester() }
     var isSearchFieldFocused by remember { mutableStateOf(false) }
     // Track the whole input row, including voice and Discover.
@@ -180,7 +188,10 @@ fun SearchScreen(
     val didRestoreSearchFocus = remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
-    var lastExplicitNavigationOutOfInputAtMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    // True from the moment the user presses a directional key while the input row has focus,
+    // until the search field regains focus. Lets the keep-field-focused fallback distinguish
+    // intentional D-pad navigation from the Fire TV keyboard dismissing itself on Back.
+    var userNavigatedOutOfInput by remember { mutableStateOf(false) }
     // Latches the Back-to-field step until the user navigates, types or submits. Focus alone cannot
     // lift it: closing the Fire TV keyboard moves focus into the recent searches with no key press,
     // which would otherwise re-enable this handler.
@@ -476,6 +487,14 @@ fun SearchScreen(
         }
     }
 
+    // Down from the input row into search history: mark the exit as intentional and land
+    // on the first recent-search button deterministically.
+    val moveFocusToRecentSearches: () -> Unit = {
+        userNavigatedOutOfInput = true
+        keyboardController?.hide()
+        runCatching { firstRecentSearchFocusRequester.requestFocus() }
+    }
+
     LaunchedEffect(focusResults, isDiscoverMode, uiState.discoverResults.size) {
         if (focusResults && isDiscoverMode && uiState.discoverResults.isNotEmpty()) {
             delay(100)
@@ -590,12 +609,12 @@ fun SearchScreen(
     LaunchedEffect(inputRowHasFocus, isSearchFieldFocused) {
         if (isSearchFieldFocused) {
             wasSearchFieldFocused = true
+            userNavigatedOutOfInput = false
         } else if (!inputRowHasFocus && wasSearchFieldFocused) {
             wasSearchFieldFocused = false
-            val explicitNavigation = SystemClock.uptimeMillis() - lastExplicitNavigationOutOfInputAtMs <= 400L
             if (
                 isScreenActive &&
-                !explicitNavigation &&
+                !userNavigatedOutOfInput &&
                 !suppressSearchFieldFocusForRecentSubmit &&
                 !focusResults &&
                 pendingFocusMoveToResultsQuery == null
@@ -622,8 +641,10 @@ fun SearchScreen(
                     keyEvent.nativeKeyEvent.keyCode in NAVIGATION_KEYS
                 ) {
                     backToFieldLatched = false
-                    if (inputRowHasFocus) {
-                        lastExplicitNavigationOutOfInputAtMs = SystemClock.uptimeMillis()
+                    if (inputRowHasFocus &&
+                        keyEvent.nativeKeyEvent.keyCode in DIRECTIONAL_NAVIGATION_KEYS
+                    ) {
+                        userNavigatedOutOfInput = true
                     }
                 }
                 false
@@ -700,7 +721,10 @@ fun SearchScreen(
                     onSearchFieldFocusChanged = { focused ->
                         isSearchFieldFocused = focused
                         imeTeardownKeyBypass.onTextFieldFocusChanged(focused)
-                        if (focused) lastInputWasVoice = false
+                        if (focused) {
+                            userNavigatedOutOfInput = false
+                            lastInputWasVoice = false
+                        }
                     },
                     onVoiceFocusChanged = { focused -> if (focused) lastInputWasVoice = true },
                     onQueryChanged = handleQueryChanged,
@@ -715,9 +739,13 @@ fun SearchScreen(
                     onMoveToResults = {
                         // D-pad down from the text field is the user's confirmation that the
                         // live-search results are useful, even before a particular card opens.
+                        userNavigatedOutOfInput = true
                         viewModel.onEvent(SearchEvent.RememberSearchFromTextInput)
                         focusResults = true
                     },
+                    onMoveToRecentSearches = moveFocusToRecentSearches,
+                    onExplicitNavigationOutOfInput = { userNavigatedOutOfInput = true },
+                    firstRecentSearchFocusRequester = if (showRecentSearches) firstRecentSearchFocusRequester else null,
                     onOpenDiscover = {
                         // Arm the restore so coming back lands on this button rather than the
                         // default entry focus.
@@ -748,6 +776,7 @@ fun SearchScreen(
                             onSectionFocusChanged = { focused -> isRecentSearchSectionFocused = focused },
                             clearHistoryFocusRequester = recentClearHistoryFocusRequester,
                             emptyHistoryFocusRequester = searchFocusRequester,
+                            firstItemFocusRequester = firstRecentSearchFocusRequester,
                             modifier = Modifier.padding(horizontal = 52.dp)
                         )
                     }
@@ -783,6 +812,7 @@ fun SearchScreen(
                                     },
                                     clearHistoryFocusRequester = recentClearHistoryFocusRequester,
                                     emptyHistoryFocusRequester = searchFocusRequester,
+                                    firstItemFocusRequester = firstRecentSearchFocusRequester,
                                     modifier = Modifier.padding(horizontal = 52.dp)
                                 )
                             } else {
@@ -1035,6 +1065,7 @@ private fun RecentSearchesSection(
     onSectionFocusChanged: (Boolean) -> Unit,
     clearHistoryFocusRequester: FocusRequester,
     emptyHistoryFocusRequester: FocusRequester,
+    firstItemFocusRequester: FocusRequester,
     modifier: Modifier = Modifier
 ) {
     val isRtl = isRtlLayout()
@@ -1042,9 +1073,6 @@ private fun RecentSearchesSection(
     val removeFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var pendingDownwardFocus by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Downward focus enters the query column. The remove buttons are reached with right.
-    val firstSearchFocusRequester = searchFocusRequesters.getOrPut(recentSearches.first()) {
-        FocusRequester()
-    }
     LaunchedEffect(recentSearches, pendingDownwardFocus) {
         val visibleQueries = recentSearches.toSet()
         searchFocusRequesters.keys.retainAll(visibleQueries)
@@ -1083,7 +1111,7 @@ private fun RecentSearchesSection(
                 modifier = Modifier
                     .focusRequester(clearHistoryFocusRequester)
                     .focusProperties {
-                        down = firstSearchFocusRequester
+                        down = firstItemFocusRequester
                     },
                 colors = ButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
@@ -1099,8 +1127,10 @@ private fun RecentSearchesSection(
 
         recentSearches.forEachIndexed { index, recentQuery ->
             key(recentQuery) {
-                val searchFocusRequester = searchFocusRequesters.getOrPut(recentQuery) {
-                    FocusRequester()
+                val searchFocusRequester = if (index == 0) {
+                    firstItemFocusRequester
+                } else {
+                    searchFocusRequesters.getOrPut(recentQuery) { FocusRequester() }
                 }
                 val removeFocusRequester = removeFocusRequesters.getOrPut(recentQuery) {
                     FocusRequester()
@@ -1249,6 +1279,9 @@ private fun SearchInputField(
     voiceRmsLevel: Float,
     onVoiceSearch: () -> Unit,
     onMoveToResults: () -> Unit,
+    onMoveToRecentSearches: (() -> Unit)? = null,
+    onExplicitNavigationOutOfInput: () -> Unit = {},
+    firstRecentSearchFocusRequester: FocusRequester? = null,
     onOpenDiscover: () -> Unit,
     discoverFocusRequester: FocusRequester? = null,
     showDiscoverButton: Boolean,
@@ -1276,6 +1309,18 @@ private fun SearchInputField(
                         discoverFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
                     )
                     .onFocusChanged { isDiscoverButtonFocused = it.isFocused }
+                    .onPreviewKeyEvent { keyEvent ->
+                        // Down from the Discover button also enters search history when visible.
+                        if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                            firstRecentSearchFocusRequester != null
+                        ) {
+                            onMoveToRecentSearches?.invoke()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .size(NuvioTheme.spacing.huge)
                     .border(
                         width = if (isDiscoverButtonFocused) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
@@ -1372,6 +1417,18 @@ private fun SearchInputField(
                             isVoiceButtonFocused = it.isFocused
                             onVoiceFocusChanged(it.isFocused)
                         }
+                        .onPreviewKeyEvent { keyEvent ->
+                            // Down from the voice button also enters search history when visible.
+                            if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                                firstRecentSearchFocusRequester != null
+                            ) {
+                                onMoveToRecentSearches?.invoke()
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         .size(NuvioTheme.spacing.huge)
                         .border(
                             width = if (isVoiceButtonFocused || isVoiceListening) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
@@ -1456,7 +1513,14 @@ private fun SearchInputField(
                             if (canMoveToResults) {
                                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                     keyboardController?.hide()
+                                    onExplicitNavigationOutOfInput()
                                     onMoveToResults()
+                                }
+                                return@onPreviewKeyEvent true
+                            } else if (firstRecentSearchFocusRequester != null) {
+                                // No results to enter yet — Down hands focus to search history.
+                                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                    onMoveToRecentSearches?.invoke()
                                 }
                                 return@onPreviewKeyEvent true
                             }
@@ -1468,12 +1532,14 @@ private fun SearchInputField(
                                 if (query.isNotEmpty() && fieldValue.selection.end >= fieldValue.text.length) {
                                     if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                         keyboardController?.hide()
+                                        onExplicitNavigationOutOfInput()
                                         runCatching { clearButtonFocusRequester.requestFocus() }
                                     }
                                     return@onPreviewKeyEvent true
                                 } else if (clearHistoryFocusRequester != null) {
                                     if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                         keyboardController?.hide()
+                                        onExplicitNavigationOutOfInput()
                                         runCatching { clearHistoryFocusRequester.requestFocus() }
                                     }
                                     return@onPreviewKeyEvent true

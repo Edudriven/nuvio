@@ -942,7 +942,11 @@ internal fun ModernRowSection(
                     .focusRequester(rowFocusRequester)
                     .focusProperties {
                         onEnter = {
-                            itemFocusRequesters[focusedItemByRow[rowKey] ?: 0]?.requestFocus()
+                            val saved = focusedItemByRow[rowKey] ?: 0
+                            val focused = runCatching { itemFocusRequesters[saved]?.requestFocus() }.getOrNull() == true
+                            if (!focused) {
+                                runCatching { itemFocusRequesters[0]?.requestFocus() }
+                            }
                         }
                     }
                     .focusGroup(),
