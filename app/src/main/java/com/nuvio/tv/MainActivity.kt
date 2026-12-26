@@ -1995,19 +1995,20 @@ private fun LegacySidebarScaffold(
         handleSidebarBack()
     }
 
-    LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer) {
+    LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer, currentRoute) {
         if (!pendingContentFocusTransfer || drawerState.currentValue != DrawerValue.Closed) {
             return@LaunchedEffect
         }
         repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) { attempt ->
             repeat(2) { withFrameNanos { } }
-            val moved = if (drawerHasFocus) {
-                runCatching {
-                    focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
-                }.getOrDefault(false)
-            } else {
-                false
+            if (!drawerHasFocus) {
+                Log.d("NavFocus", "legacy transfer done (content holds focus) attempt=$attempt route=$currentRoute")
+                pendingContentFocusTransfer = false
+                return@LaunchedEffect
             }
+            val moved = runCatching {
+                focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+            }.getOrDefault(false)
             if (moved && !drawerHasFocus) {
                 Log.d("NavFocus", "legacy transfer moved attempt=$attempt route=$currentRoute")
                 pendingContentFocusTransfer = false
@@ -2185,7 +2186,7 @@ private fun LegacySidebarScaffold(
                                             targetRoute = item.route
                                         )
                                         drawerState.setValue(DrawerValue.Closed)
-                                        pendingContentFocusTransfer = currentRoute == item.route
+                                        pendingContentFocusTransfer = true
                                     },
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
@@ -2598,19 +2599,20 @@ private fun ModernSidebarScaffold(
     val sidebarDeflateOffsetX = NuvioTheme.spacing.none
     val sidebarDeflateOffsetY = NuvioTheme.spacing.none
 
-    LaunchedEffect(isSidebarExpanded, sidebarCollapsePending, pendingContentFocusTransfer, showSidebar) {
+    LaunchedEffect(isSidebarExpanded, sidebarCollapsePending, pendingContentFocusTransfer, showSidebar, currentRoute) {
         if (!showSidebar || !pendingContentFocusTransfer || isSidebarExpanded || sidebarCollapsePending) {
             return@LaunchedEffect
         }
         repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) { attempt ->
             repeat(2) { withFrameNanos { } }
-            val moved = if (sidebarHasFocus) {
-                runCatching {
-                    focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
-                }.getOrDefault(false)
-            } else {
-                false
+            if (!sidebarHasFocus) {
+                Log.d("NavFocus", "transfer done (content holds focus) attempt=$attempt route=$currentRoute")
+                pendingContentFocusTransfer = false
+                return@LaunchedEffect
             }
+            val moved = runCatching {
+                focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+            }.getOrDefault(false)
             Log.d("NavFocus", "transfer attempt=$attempt moved=$moved sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
             if (moved && !sidebarHasFocus) {
                 pendingContentFocusTransfer = false
@@ -2865,7 +2867,7 @@ private fun ModernSidebarScaffold(
                             pendingSidebarFocusRequest = false
                             isSidebarExpanded = false
                             sidebarCollapsePending = false
-                            pendingContentFocusTransfer = currentRoute == targetRoute
+                            pendingContentFocusTransfer = true
                         },
                         activeProfileName = activeProfileName,
                         activeProfileColorHex = activeProfileColorHex,
