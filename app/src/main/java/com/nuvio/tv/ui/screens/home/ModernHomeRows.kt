@@ -665,7 +665,7 @@ internal fun ModernRowSection(
             }
             repeat(4) {
                 repeat(2) { withFrameNanos { } }
-                if (runCatching { itemFocusRequesters.value[targetIndex]?.requestFocus() }.getOrDefault(false)) {
+                if (runCatching { itemFocusRequesters[targetIndex]?.requestFocus() }.getOrDefault(false)) {
                     onPendingRowFocusCleared()
                     return@LaunchedEffect
                 }
