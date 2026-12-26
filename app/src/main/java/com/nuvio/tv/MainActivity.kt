@@ -1982,16 +1982,28 @@ private fun LegacySidebarScaffold(
         if (!pendingContentFocusTransfer || drawerState.currentValue != DrawerValue.Closed) {
             return@LaunchedEffect
         }
-        repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) {
+        repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) { attempt ->
             repeat(2) { withFrameNanos { } }
-            if (runCatching { contentFocusRequester.requestFocus() }.getOrDefault(false)) {
+            val moved = if (drawerHasFocus) {
+                runCatching {
+                    focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (moved && !drawerHasFocus) {
+                Log.d("NavFocus", "legacy transfer moved attempt=$attempt route=$currentRoute")
+                pendingContentFocusTransfer = false
+                return@LaunchedEffect
+            }
+            val reqOk = runCatching { contentFocusRequester.requestFocus() }.getOrDefault(false)
+            if (reqOk && !drawerHasFocus) {
+                Log.d("NavFocus", "legacy transfer req attempt=$attempt route=$currentRoute")
                 pendingContentFocusTransfer = false
                 return@LaunchedEffect
             }
         }
-        runCatching {
-            focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
-        }
+        Log.d("NavFocus", "legacy transfer exhausted drawerHasFocus=$drawerHasFocus route=$currentRoute")
         pendingContentFocusTransfer = false
     }
 
@@ -2560,15 +2572,26 @@ private fun ModernSidebarScaffold(
         if (!showSidebar || !pendingContentFocusTransfer || isSidebarExpanded || sidebarCollapsePending) {
             return@LaunchedEffect
         }
-        repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) {
+        repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) { attempt ->
             repeat(2) { withFrameNanos { } }
-            if (runCatching { contentFocusRequester.requestFocus() }.getOrDefault(false)) {
+            val moved = if (sidebarHasFocus) {
+                runCatching {
+                    focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            Log.d("NavFocus", "transfer attempt=$attempt moved=$moved sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
+            if (moved && !sidebarHasFocus) {
                 pendingContentFocusTransfer = false
                 return@LaunchedEffect
             }
-        }
-        runCatching {
-            focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+            val reqResult = runCatching { contentFocusRequester.requestFocus() }
+            Log.d("NavFocus", "transfer attempt=$attempt req=$reqResult sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
+            if (reqResult.getOrDefault(false) && !sidebarHasFocus) {
+                pendingContentFocusTransfer = false
+                return@LaunchedEffect
+            }
         }
         pendingContentFocusTransfer = false
     }

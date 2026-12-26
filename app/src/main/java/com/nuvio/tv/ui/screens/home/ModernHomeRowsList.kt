@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import android.util.Log
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.onFocusChanged
 import com.nuvio.tv.LocalSidebarExpanded
@@ -303,10 +304,15 @@ internal fun ModernHomeRowsList(
         val justClosed = wasSidebarExpanded.value && !sidebarExpanded
         wasSidebarExpanded.value = sidebarExpanded
         if (justClosed) {
-            repeat(6) {
+            repeat(6) { attempt ->
                 repeat(2) { withFrameNanos { } }
-                if (rowsListHasFocus.value) return@LaunchedEffect
-                if (requestDirectCardFocus()) return@LaunchedEffect
+                if (rowsListHasFocus.value) {
+                    Log.d("NavFocus", "home rowsListHasFocus already true attempt=$attempt")
+                    return@LaunchedEffect
+                }
+                val ok = requestDirectCardFocus()
+                Log.d("NavFocus", "home directCardFocus attempt=$attempt ok=$ok rowsListHasFocus=${rowsListHasFocus.value}")
+                if (ok) return@LaunchedEffect
             }
         }
     }
@@ -350,13 +356,6 @@ internal fun ModernHomeRowsList(
                 .padding(bottom = catalogBottomPadding)
                 .clipToBounds()
                 .onFocusChanged { rowsListHasFocus.value = it.hasFocus }
-                .focusRequester(contentFocusRequester)
-                .focusProperties {
-                    onEnter = {
-                        requestDirectCardFocus()
-                    }
-                }
-                .focusGroup()
                 .onPreviewKeyEvent { event ->
                     val firstRowKey = carouselRows.list.firstOrNull()?.key
                     val lastRowKey = carouselRows.list.lastOrNull()?.key

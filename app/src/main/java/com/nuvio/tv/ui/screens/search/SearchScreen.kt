@@ -78,7 +78,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
@@ -124,7 +128,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
-import com.nuvio.tv.LocalContentFocusRequester
+import com.nuvio.tv.LocalOpenSidebar
 import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.R
 
@@ -165,7 +169,7 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val sidebarExpanded = LocalSidebarExpanded.current
     val latestSidebarExpanded = rememberUpdatedState(sidebarExpanded)
-    val contentFocusRequester = LocalContentFocusRequester.current
+    val openSidebar = LocalOpenSidebar.current
     val strVoiceNoSpeech = stringResource(R.string.search_voice_no_speech)
     val strVoiceMicPermission = stringResource(R.string.search_voice_mic_permission)
     val strVoiceFailed = stringResource(R.string.search_voice_failed)
@@ -723,17 +727,6 @@ fun SearchScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .focusRequester(contentFocusRequester)
-                .focusProperties {
-                    onEnter = {
-                        val focused = runCatching { lastInputFocusRequester.requestFocus() }.getOrNull() == true
-                        if (!focused) {
-                            runCatching { searchFocusRequester.requestFocus() }
-                        }
-                        keyboardController?.hide()
-                    }
-                }
-                .focusGroup()
                 .recompositionHighlighter()
                 .dpadRepeatThrottle(),
             state = listState,
@@ -789,7 +782,8 @@ fun SearchScreen(
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
                     isScreenActive = isScreenActive,
-                    isSearchFieldFocusable = isScreenActive && !suppressSearchFieldFocusForRecentSubmit && !sidebarExpanded
+                    isSearchFieldFocusable = isScreenActive && !suppressSearchFieldFocusForRecentSubmit && !sidebarExpanded,
+                    onOpenSidebar = openSidebar
                 )
             }
 
@@ -1294,6 +1288,7 @@ private fun RecentSearchesSection(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SearchInputField(
     modifier: Modifier = Modifier,
@@ -1320,8 +1315,10 @@ private fun SearchInputField(
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
     isScreenActive: Boolean = true,
-    isSearchFieldFocusable: Boolean = isScreenActive
+    isSearchFieldFocusable: Boolean = isScreenActive,
+    onOpenSidebar: (() -> Unit)? = null
 ) {
+    val hostView = LocalView.current
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
     var isVoiceButtonFocused by remember { mutableStateOf(false) }
     val clearButtonFocusRequester = remember { FocusRequester() }
@@ -1525,12 +1522,43 @@ private fun SearchInputField(
                     if (focusState.isFocused) focusGainedAtMs = SystemClock.uptimeMillis()
                     onSearchFieldFocusChanged(focusState.isFocused)
                 }
+                .onPreInterceptKeyBeforeSoftKeyboard { keyEvent ->
+                    val native = keyEvent.nativeKeyEvent
+                    if (native.keyCode == KeyEvent.KEYCODE_BACK && onOpenSidebar != null) {
+                        val imeVisible = ViewCompat.getRootWindowInsets(hostView)
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                        if (!imeVisible) {
+                            if (native.action == KeyEvent.ACTION_UP) {
+                                onExplicitNavigationOutOfInput()
+                                keyboardController?.hide()
+                                onOpenSidebar()
+                            }
+                            return@onPreInterceptKeyBeforeSoftKeyboard true
+                        }
+                    }
+                    false
+                }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER &&
                         keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
                     ) {
                         // Selecting the field reopens the keyboard, which resets the same way.
                         focusGainedAtMs = SystemClock.uptimeMillis()
+                    }
+                    val startKey = RtlKeyUtils.startDpadKey(isRtl)
+                    if (keyEvent.nativeKeyEvent.keyCode == startKey &&
+                        !showDiscoverButton &&
+                        !showVoiceSearch &&
+                        fieldValue.selection.start == 0 &&
+                        fieldValue.selection.end == 0 &&
+                        onOpenSidebar != null
+                    ) {
+                        if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                            onExplicitNavigationOutOfInput()
+                            keyboardController?.hide()
+                            onOpenSidebar()
+                        }
+                        return@onPreviewKeyEvent true
                     }
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_ENTER,
