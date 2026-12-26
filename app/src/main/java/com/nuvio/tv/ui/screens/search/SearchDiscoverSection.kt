@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
@@ -122,6 +123,21 @@ internal fun DiscoverSection(
     val filterFocusRequester = remember { FocusRequester() }
     val gridEntryFocusProxy = remember { DiscoverGridEntryFocusProxy() }
     var gridHasFocus by remember { mutableStateOf(false) }
+    val sidebarExpanded = LocalSidebarExpanded.current
+    var wasSidebarExpandedOnDiscover by remember { mutableStateOf(sidebarExpanded) }
+
+    LaunchedEffect(sidebarExpanded) {
+        val justClosed = wasSidebarExpandedOnDiscover && !sidebarExpanded
+        wasSidebarExpandedOnDiscover = sidebarExpanded
+        if (justClosed && uiState.discoverResults.isEmpty()) {
+            repeat(6) {
+                repeat(2) { withFrameNanos { } }
+                if (runCatching { filterFocusRequester.requestFocus() }.getOrDefault(false)) {
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
 
     // DiscoverScreen entry: land visible D-pad focus on the filter bar. Restore/return
     // flows keep their own focus paths and must not be raced by this request.
@@ -650,6 +666,32 @@ internal fun DiscoverGrid(
     // can never be resolved as an entry target after the result list shrinks.
     LaunchedEffect(items.size) {
         itemFocusRequesters.keys.retainAll(items.indices)
+    }
+
+    val latestItems by rememberUpdatedState(items)
+    val sidebarExpanded = LocalSidebarExpanded.current
+    var wasSidebarExpanded by remember { mutableStateOf(sidebarExpanded) }
+    LaunchedEffect(sidebarExpanded) {
+        val justClosed = wasSidebarExpanded && !sidebarExpanded
+        wasSidebarExpanded = sidebarExpanded
+        if (justClosed && latestItems.isNotEmpty()) {
+            repeat(6) {
+                repeat(2) { withFrameNanos { } }
+                val currentItems = latestItems
+                if (currentItems.isEmpty()) return@LaunchedEffect
+                val visible = gridState.layoutInfo.visibleItemsInfo.filter { it.index < currentItems.size }
+                val topRowY = visible.minOfOrNull { it.offset.y }
+                val targetIndex = if (topRowY != null) {
+                    visible.filter { it.offset.y == topRowY }.minByOrNull { it.offset.x }?.index ?: 0
+                } else {
+                    0
+                }
+                val requester = itemFocusRequesters.getOrPut(targetIndex) { FocusRequester() }
+                if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                    return@LaunchedEffect
+                }
+            }
+        }
     }
 
     // Deterministic Down-entry into the grid from the filter bar: prefer the saved focused

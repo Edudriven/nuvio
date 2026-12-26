@@ -2610,19 +2610,21 @@ private fun ModernSidebarScaffold(
                 pendingContentFocusTransfer = false
                 return@LaunchedEffect
             }
-            val moved = runCatching {
-                focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
-            }.getOrDefault(false)
-            Log.d("NavFocus", "transfer attempt=$attempt moved=$moved sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
-            if (moved && !sidebarHasFocus) {
-                pendingContentFocusTransfer = false
-                return@LaunchedEffect
-            }
-            val reqResult = runCatching { contentFocusRequester.requestFocus() }
-            Log.d("NavFocus", "transfer attempt=$attempt req=$reqResult sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
-            if (reqResult.getOrDefault(false) && !sidebarHasFocus) {
-                pendingContentFocusTransfer = false
-                return@LaunchedEffect
+            if (currentRoute != Screen.Search.route && currentRoute != Screen.Discover.route) {
+                val moved = runCatching {
+                    focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+                }.getOrDefault(false)
+                Log.d("NavFocus", "transfer attempt=$attempt moved=$moved sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
+                if (moved && !sidebarHasFocus) {
+                    pendingContentFocusTransfer = false
+                    return@LaunchedEffect
+                }
+                val reqResult = runCatching { contentFocusRequester.requestFocus() }
+                Log.d("NavFocus", "transfer attempt=$attempt req=$reqResult sidebarHasFocus=$sidebarHasFocus route=$currentRoute")
+                if (reqResult.getOrDefault(false) && !sidebarHasFocus) {
+                    pendingContentFocusTransfer = false
+                    return@LaunchedEffect
+                }
             }
         }
         pendingContentFocusTransfer = false

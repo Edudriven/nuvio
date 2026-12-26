@@ -724,6 +724,41 @@ fun SearchScreen(
             searchRowStates.values.toList().forEach { it.scrollToItem(0) }
         }
 
+        val latestVisibleCatalogRows by rememberUpdatedState(visibleCatalogRows)
+        val latestIsDiscoverMode by rememberUpdatedState(isDiscoverMode)
+        var wasSidebarExpandedOnSearch by remember { mutableStateOf(sidebarExpanded) }
+        LaunchedEffect(sidebarExpanded) {
+            val justClosed = wasSidebarExpandedOnSearch && !sidebarExpanded
+            wasSidebarExpandedOnSearch = sidebarExpanded
+            if (!justClosed) return@LaunchedEffect
+            repeat(6) {
+                repeat(2) { withFrameNanos { } }
+                val rows = latestVisibleCatalogRows
+                if (!latestIsDiscoverMode && rows.isNotEmpty()) {
+                    val rowKeyByLazyKey = rows.mapIndexed { idx, row ->
+                        "${row.stableKey()}_$idx" to row.stableKey()
+                    }.toMap()
+                    val topVisibleCatalogKey = listState.layoutInfo.visibleItemsInfo
+                        .sortedBy { it.offset }
+                        .firstNotNullOfOrNull { info -> rowKeyByLazyKey[info.key as? String] }
+                    if (topVisibleCatalogKey != null) {
+                        val entryOk = searchRowEntryFocusRequesters[topVisibleCatalogKey]
+                            ?.let { runCatching { it.requestFocus() }.getOrDefault(false) } == true
+                        if (entryOk) return@LaunchedEffect
+                        val rowOk = searchRowFocusRequesters[topVisibleCatalogKey]
+                            ?.let { runCatching { it.requestFocus() }.getOrDefault(false) } == true
+                        if (rowOk) return@LaunchedEffect
+                    }
+                }
+                val inputOk = runCatching { lastInputFocusRequester.requestFocus() }.getOrDefault(false)
+                    || runCatching { searchFocusRequester.requestFocus() }.getOrDefault(false)
+                if (inputOk) {
+                    keyboardController?.hide()
+                    return@LaunchedEffect
+                }
+            }
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -1502,6 +1537,8 @@ private fun SearchInputField(
             }
         }
 
+        var consumeBackToOpenSidebar by remember { mutableStateOf(false) }
+
         OutlinedTextField(
             value = fieldValue,
             onValueChange = { newValue ->
@@ -1519,21 +1556,35 @@ private fun SearchInputField(
                     canFocus = isSearchFieldFocusable
                 }
                 .onFocusChanged { focusState ->
-                    if (focusState.isFocused) focusGainedAtMs = SystemClock.uptimeMillis()
+                    if (focusState.isFocused) {
+                        focusGainedAtMs = SystemClock.uptimeMillis()
+                    } else {
+                        consumeBackToOpenSidebar = false
+                    }
                     onSearchFieldFocusChanged(focusState.isFocused)
                 }
                 .onPreInterceptKeyBeforeSoftKeyboard { keyEvent ->
                     val native = keyEvent.nativeKeyEvent
                     if (native.keyCode == KeyEvent.KEYCODE_BACK && onOpenSidebar != null) {
-                        val imeVisible = ViewCompat.getRootWindowInsets(hostView)
-                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                        if (!imeVisible) {
-                            if (native.action == KeyEvent.ACTION_UP) {
+                        if (native.action == KeyEvent.ACTION_DOWN) {
+                            // Snapshot IME visibility on ACTION_DOWN so a Back press that dismisses
+                            // the keyboard never sees imeVisible=false on ACTION_UP and opens sidebar.
+                            if (native.repeatCount == 0) {
+                                val imeVisible = ViewCompat.getRootWindowInsets(hostView)
+                                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                                consumeBackToOpenSidebar = !imeVisible
+                            }
+                            return@onPreInterceptKeyBeforeSoftKeyboard consumeBackToOpenSidebar
+                        } else if (native.action == KeyEvent.ACTION_UP) {
+                            val shouldOpen = consumeBackToOpenSidebar
+                            consumeBackToOpenSidebar = false
+                            if (shouldOpen) {
                                 onExplicitNavigationOutOfInput()
                                 keyboardController?.hide()
                                 onOpenSidebar()
+                                return@onPreInterceptKeyBeforeSoftKeyboard true
                             }
-                            return@onPreInterceptKeyBeforeSoftKeyboard true
+                            return@onPreInterceptKeyBeforeSoftKeyboard false
                         }
                     }
                     false

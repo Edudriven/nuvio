@@ -13,6 +13,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -661,6 +662,13 @@ internal fun ModernRowSection(
                 .coerceIn(0, (row.items.list.size - 1).coerceAtLeast(0))
             if (!rowListState.isScrollInProgress) {
                 runCatching { rowListState.scrollToItem(targetIndex) }
+            }
+            repeat(4) {
+                repeat(2) { withFrameNanos { } }
+                if (runCatching { itemFocusRequesters.value[targetIndex]?.requestFocus() }.getOrDefault(false)) {
+                    onPendingRowFocusCleared()
+                    return@LaunchedEffect
+                }
             }
         }
 
