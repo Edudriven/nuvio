@@ -684,9 +684,9 @@ fun SearchScreen(
         val focusedItemIndex = focusedResultItemIndex.intValue
         BackHandler(
             enabled = !sidebarExpanded && !inputRowHasFocus && !backToFieldLatched &&
-                (isRecentSearchSectionFocused || (!isDiscoverMode && focusedRowKey != null))
+                !isRecentSearchSectionFocused && !isDiscoverMode && focusedRowKey != null
         ) {
-            if (!isRecentSearchSectionFocused && focusedItemIndex > 0 && focusedRowKey != null) {
+            if (focusedItemIndex > 0 && focusedRowKey != null) {
                 searchRowFocusedItemIndex[focusedRowKey] = 0
                 focusedResultItemIndex.intValue = 0
                 focusResetRowKey = focusedRowKey

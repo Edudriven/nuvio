@@ -1971,7 +1971,6 @@ private fun LegacySidebarScaffold(
     val handleSidebarBack: () -> Unit = {
         if (!longPressBackHeld.value) {
             if (currentRoute != null && currentRoute != Screen.Home.route) {
-                keyboardController?.hide()
                 onNavigate(Screen.Home.route)
                 navigateToDrawerRoute(
                     navController = navController,
@@ -2495,7 +2494,6 @@ private fun ModernSidebarScaffold(
     val handleSidebarBack: () -> Unit = {
         if (!longPressBackHeld.value) {
             if (currentRoute != null && currentRoute != Screen.Home.route) {
-                keyboardController?.hide()
                 onNavigate(Screen.Home.route)
                 navigateToDrawerRoute(
                     navController = navController,
