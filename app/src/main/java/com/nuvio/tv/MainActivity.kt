@@ -1968,14 +1968,32 @@ private fun LegacySidebarScaffold(
     var legacyDrawerInteractionVersion by remember { mutableStateOf(0) }
 
 
+    val handleSidebarBack: () -> Unit = {
+        if (!longPressBackHeld.value) {
+            if (currentRoute != null && currentRoute != Screen.Home.route) {
+                keyboardController?.hide()
+                onNavigate(Screen.Home.route)
+                navigateToDrawerRoute(
+                    navController = navController,
+                    currentRoute = currentRoute,
+                    targetRoute = Screen.Home.route
+                )
+                pendingSidebarFocusRequest = false
+                drawerState.setValue(DrawerValue.Closed)
+                pendingContentFocusTransfer = true
+            } else {
+                onExitApp()
+            }
+        }
+    }
+
     BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed) {
         pendingSidebarFocusRequest = true
         drawerState.setValue(DrawerValue.Open)
     }
 
     BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open) {
-        if (longPressBackHeld.value) return@BackHandler
-        onExitApp()
+        handleSidebarBack()
     }
 
     LaunchedEffect(drawerState.currentValue, pendingContentFocusTransfer) {
@@ -2248,17 +2266,12 @@ private fun LegacySidebarScaffold(
                     drawerState.setValue(DrawerValue.Open)
                 }
             }
-            val exitAppFromBack: () -> Unit = {
-                if (!longPressBackHeld.value) {
-                    onExitApp()
-                }
-            }
             CompositionLocalProvider(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
                 LocalRootContentInset provides rootContentInset,
                 LocalContentFocusRequester provides contentFocusRequester,
                 LocalOpenSidebar provides openSidebarFromBack,
-                LocalExitApp provides exitAppFromBack
+                LocalExitApp provides handleSidebarBack
             ) {
                 NuvioNavHost(
                     navController = navController,
@@ -2479,6 +2492,26 @@ private fun ModernSidebarScaffold(
         }
     }
 
+    val handleSidebarBack: () -> Unit = {
+        if (!longPressBackHeld.value) {
+            if (currentRoute != null && currentRoute != Screen.Home.route) {
+                keyboardController?.hide()
+                onNavigate(Screen.Home.route)
+                navigateToDrawerRoute(
+                    navController = navController,
+                    currentRoute = currentRoute,
+                    targetRoute = Screen.Home.route
+                )
+                pendingSidebarFocusRequest = false
+                isSidebarExpanded = false
+                sidebarCollapsePending = false
+                pendingContentFocusTransfer = true
+            } else {
+                onExitApp()
+            }
+        }
+    }
+
     BackHandler(enabled = currentRoute in rootRoutes && !isSidebarExpanded && !sidebarCollapsePending) {
         isSidebarExpanded = true
         sidebarCollapsePending = false
@@ -2486,8 +2519,7 @@ private fun ModernSidebarScaffold(
     }
 
     BackHandler(enabled = currentRoute in rootRoutes && isSidebarExpanded && !sidebarCollapsePending) {
-        if (longPressBackHeld.value) return@BackHandler
-        onExitApp()
+        handleSidebarBack()
     }
 
     LaunchedEffect(sidebarCollapsePending, isSidebarExpanded, showSidebar) {
@@ -2725,16 +2757,11 @@ private fun ModernSidebarScaffold(
                     pendingSidebarFocusRequest = true
                 }
             }
-            val exitAppFromBack: () -> Unit = {
-                if (!longPressBackHeld.value) {
-                    onExitApp()
-                }
-            }
             CompositionLocalProvider(
                 LocalSidebarExpanded provides isSidebarExpanded,
                 LocalContentFocusRequester provides contentFocusRequester,
                 LocalOpenSidebar provides openSidebarFromBack,
-                LocalExitApp provides exitAppFromBack
+                LocalExitApp provides handleSidebarBack
             ) {
                 NuvioNavHost(
                     navController = navController,
