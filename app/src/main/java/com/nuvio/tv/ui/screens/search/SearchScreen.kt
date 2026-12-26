@@ -124,6 +124,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.LocalContentFocusRequester
+import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.R
 
 /** Skeleton rows shown while a search is pending, matching the two mobile renders. */
@@ -161,6 +163,9 @@ fun SearchScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val sidebarExpanded = LocalSidebarExpanded.current
+    val latestSidebarExpanded = rememberUpdatedState(sidebarExpanded)
+    val contentFocusRequester = LocalContentFocusRequester.current
     val strVoiceNoSpeech = stringResource(R.string.search_voice_no_speech)
     val strVoiceMicPermission = stringResource(R.string.search_voice_mic_permission)
     val strVoiceFailed = stringResource(R.string.search_voice_failed)
@@ -587,7 +592,7 @@ fun SearchScreen(
                     // Returning from details — don't steal focus, CatalogRowSection
                     // already restored it or will restore it via focusedItemIndex.
                     didRestoreSearchFocus.value = false
-                } else if (!latestShouldKeepSearchFocus) {
+                } else if (!latestShouldKeepSearchFocus && !latestSidebarExpanded.value) {
                     // Keep resume and entry consistent; ON_RESUME also fires on entry.
                     coroutineScope.launch {
                         repeat(2) { withFrameNanos { } }
@@ -606,7 +611,17 @@ fun SearchScreen(
     }
 
     var wasSearchFieldFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(inputRowHasFocus, isSearchFieldFocused) {
+    LaunchedEffect(sidebarExpanded) {
+        if (sidebarExpanded) {
+            wasSearchFieldFocused = false
+            keyboardController?.hide()
+        }
+    }
+    LaunchedEffect(inputRowHasFocus, isSearchFieldFocused, sidebarExpanded) {
+        if (sidebarExpanded) {
+            wasSearchFieldFocused = false
+            return@LaunchedEffect
+        }
         if (isSearchFieldFocused) {
             wasSearchFieldFocused = true
             userNavigatedOutOfInput = false
@@ -614,13 +629,19 @@ fun SearchScreen(
             wasSearchFieldFocused = false
             if (
                 isScreenActive &&
+                !latestSidebarExpanded.value &&
                 !userNavigatedOutOfInput &&
                 !suppressSearchFieldFocusForRecentSubmit &&
                 !focusResults &&
                 pendingFocusMoveToResultsQuery == null
             ) {
                 repeat(2) { withFrameNanos { } }
-                if (!inputRowHasFocus && isScreenActive && !suppressSearchFieldFocusForRecentSubmit) {
+                if (
+                    !inputRowHasFocus &&
+                    isScreenActive &&
+                    !latestSidebarExpanded.value &&
+                    !suppressSearchFieldFocusForRecentSubmit
+                ) {
                     runCatching { searchFocusRequester.requestFocus() }
                     keyboardController?.hide()
                 }
@@ -658,7 +679,7 @@ fun SearchScreen(
         val focusedRowKey = lastFocusedRowKey
         val focusedItemIndex = focusedResultItemIndex.intValue
         BackHandler(
-            enabled = !inputRowHasFocus && !backToFieldLatched &&
+            enabled = !sidebarExpanded && !inputRowHasFocus && !backToFieldLatched &&
                 (isRecentSearchSectionFocused || (!isDiscoverMode && focusedRowKey != null))
         ) {
             if (!isRecentSearchSectionFocused && focusedItemIndex > 0 && focusedRowKey != null) {
@@ -702,6 +723,17 @@ fun SearchScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .focusRequester(contentFocusRequester)
+                .focusProperties {
+                    onEnter = {
+                        val focused = runCatching { lastInputFocusRequester.requestFocus() }.getOrNull() == true
+                        if (!focused) {
+                            runCatching { searchFocusRequester.requestFocus() }
+                        }
+                        keyboardController?.hide()
+                    }
+                }
+                .focusGroup()
                 .recompositionHighlighter()
                 .dpadRepeatThrottle(),
             state = listState,
@@ -757,7 +789,7 @@ fun SearchScreen(
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
                     isScreenActive = isScreenActive,
-                    isSearchFieldFocusable = isScreenActive && !suppressSearchFieldFocusForRecentSubmit
+                    isSearchFieldFocusable = isScreenActive && !suppressSearchFieldFocusForRecentSubmit && !sidebarExpanded
                 )
             }
 

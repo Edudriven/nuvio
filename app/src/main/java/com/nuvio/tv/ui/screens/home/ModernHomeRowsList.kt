@@ -297,14 +297,20 @@ internal fun ModernHomeRowsList(
                 .focusRequester(contentFocusRequester)
                 .focusProperties {
                     onEnter = {
+                        val rows = latestCarouselRowsForLazy.value.list
                         val primary = focusRestorerRequester().takeIf { it != FocusRequester.Default }
                         val focused = runCatching { primary?.requestFocus() }.getOrNull() == true
+                            || verticalRowListState.layoutInfo.visibleItemsInfo.any { info ->
+                                val key = rows.getOrNull(info.index)?.key ?: return@any false
+                                runCatching { rowFocusRequesters[key]?.requestFocus() }.getOrNull() == true
+                            }
                         if (!focused) {
-                            val fallback = carouselRows.list.firstOrNull()?.key?.let { rowFocusRequesters[it] }
+                            val fallback = rows.firstOrNull()?.key?.let { rowFocusRequesters[it] }
                             runCatching { fallback?.requestFocus() }
                         }
                     }
                 }
+                .focusGroup()
                 .onPreviewKeyEvent { event ->
                     val firstRowKey = carouselRows.list.firstOrNull()?.key
                     val lastRowKey = carouselRows.list.lastOrNull()?.key

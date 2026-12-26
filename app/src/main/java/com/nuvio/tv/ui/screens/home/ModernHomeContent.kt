@@ -153,6 +153,7 @@ fun ModernHomeContent(
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val sidebarExpanded = LocalSidebarExpanded.current
     val isSidebarExpanded = remember(sidebarExpanded) { derivedStateOf { sidebarExpanded } }
+    val latestSidebarExpanded = rememberUpdatedState(sidebarExpanded)
     val lifecycleOwner = LocalLifecycleOwner.current
     val useLandscapePosters = uiState.modernLandscapePostersEnabled
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
@@ -281,7 +282,7 @@ fun ModernHomeContent(
     val stopHeroTrailer = remember { mutableStateOf<(() -> Unit)?>(null) }
     val shouldInterceptBack = remember {
         derivedStateOf {
-            if (!contentHasFocus.value) return@derivedStateOf false
+            if (!contentHasFocus.value || latestSidebarExpanded.value) return@derivedStateOf false
             if (fullscreenHeroTrailerPlaying.value) return@derivedStateOf true
             activeRowKey.value != null && activeItemIndex.intValue > 0
         }

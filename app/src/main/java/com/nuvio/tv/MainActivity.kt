@@ -251,6 +251,7 @@ val LocalSplashBackground = compositionLocalOf { SplashBackground() }
 
 private const val SIDEBAR_AUTO_COLLAPSE_DELAY_MS = 3_000L
 private const val SIDEBAR_FOCUS_RECOVERY_ATTEMPTS = 15
+private const val CONTENT_FOCUS_TRANSFER_ATTEMPTS = 6
 
 private const val MAX_SUPPORTED_FONT_SCALE = 1.15f
 
@@ -1976,8 +1977,16 @@ private fun LegacySidebarScaffold(
         if (!pendingContentFocusTransfer || drawerState.currentValue != DrawerValue.Closed) {
             return@LaunchedEffect
         }
-        repeat(2) { withFrameNanos { } }
-        runCatching { contentFocusRequester.requestFocus() }
+        repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) {
+            repeat(2) { withFrameNanos { } }
+            if (runCatching { contentFocusRequester.requestFocus() }.getOrDefault(false)) {
+                pendingContentFocusTransfer = false
+                return@LaunchedEffect
+            }
+        }
+        runCatching {
+            focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+        }
         pendingContentFocusTransfer = false
     }
 
@@ -2533,8 +2542,16 @@ private fun ModernSidebarScaffold(
         if (!showSidebar || !pendingContentFocusTransfer || isSidebarExpanded || sidebarCollapsePending) {
             return@LaunchedEffect
         }
-        repeat(2) { withFrameNanos { } }
-        runCatching { contentFocusRequester.requestFocus() }
+        repeat(CONTENT_FOCUS_TRANSFER_ATTEMPTS) {
+            repeat(2) { withFrameNanos { } }
+            if (runCatching { contentFocusRequester.requestFocus() }.getOrDefault(false)) {
+                pendingContentFocusTransfer = false
+                return@LaunchedEffect
+            }
+        }
+        runCatching {
+            focusManager.moveFocus(if (isRtl) FocusDirection.Left else FocusDirection.Right)
+        }
         pendingContentFocusTransfer = false
     }
 
