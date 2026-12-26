@@ -24,6 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.tv.LocalSidebarExpanded
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -250,9 +253,61 @@ internal fun ModernHomeRowsList(
         }
     }
 
-    val focusRestorerRequester = remember(activeRowKey) {
+    val requestDirectCardFocus = remember(
+        verticalRowListState,
+        activeRowKey,
+        rowFocusRequesters,
+        stableItemFocusRequestersByRow,
+        focusedItemByRowMap,
+        rowListStatesMap
+    ) {
         {
-            activeRowKey.value?.let { rowFocusRequesters[it] } ?: FocusRequester.Default
+            val rows = latestCarouselRowsForLazy.value.list
+            fun tryRow(rowKey: String): Boolean {
+                val itemMap = stableItemFocusRequestersByRow[rowKey]?.value ?: return false
+                val saved = focusedItemByRowMap[rowKey] ?: 0
+                if (runCatching { itemMap[saved]?.requestFocus() }.getOrNull() == true) return true
+                if (saved != 0 && runCatching { itemMap[0]?.requestFocus() }.getOrNull() == true) return true
+                val rowState = rowListStatesMap[rowKey]
+                if (rowState != null && rowState.layoutInfo.visibleItemsInfo.any { info ->
+                        runCatching { itemMap[info.index]?.requestFocus() }.getOrNull() == true
+                    }
+                ) return true
+                return itemMap.values.any { requester ->
+                    runCatching { requester.requestFocus() }.getOrNull() == true
+                }
+            }
+
+            val activeKey = activeRowKey.value
+            (activeKey != null && tryRow(activeKey))
+                || verticalRowListState.layoutInfo.visibleItemsInfo.any { info ->
+                    val key = rows.getOrNull(info.index)?.key ?: return@any false
+                    tryRow(key)
+                }
+                || (rows.firstOrNull()?.key?.let { tryRow(it) } == true)
+                || (activeKey != null && runCatching { rowFocusRequesters[activeKey]?.requestFocus() }.getOrNull() == true)
+                || verticalRowListState.layoutInfo.visibleItemsInfo.any { info ->
+                    val key = rows.getOrNull(info.index)?.key ?: return@any false
+                    runCatching { rowFocusRequesters[key]?.requestFocus() }.getOrNull() == true
+                }
+                || (rows.firstOrNull()?.key?.let {
+                    runCatching { rowFocusRequesters[it]?.requestFocus() }.getOrNull() == true
+                } == true)
+        }
+    }
+
+    val sidebarExpanded = LocalSidebarExpanded.current
+    val rowsListHasFocus = remember { mutableStateOf(false) }
+    val wasSidebarExpanded = remember { mutableStateOf(sidebarExpanded) }
+    LaunchedEffect(sidebarExpanded) {
+        val justClosed = wasSidebarExpanded.value && !sidebarExpanded
+        wasSidebarExpanded.value = sidebarExpanded
+        if (justClosed) {
+            repeat(6) {
+                repeat(2) { withFrameNanos { } }
+                if (rowsListHasFocus.value) return@LaunchedEffect
+                if (requestDirectCardFocus()) return@LaunchedEffect
+            }
         }
     }
 
@@ -294,20 +349,11 @@ internal fun ModernHomeRowsList(
                 .height(rowsViewportHeight)
                 .padding(bottom = catalogBottomPadding)
                 .clipToBounds()
+                .onFocusChanged { rowsListHasFocus.value = it.hasFocus }
                 .focusRequester(contentFocusRequester)
                 .focusProperties {
                     onEnter = {
-                        val rows = latestCarouselRowsForLazy.value.list
-                        val primary = focusRestorerRequester().takeIf { it != FocusRequester.Default }
-                        val focused = runCatching { primary?.requestFocus() }.getOrNull() == true
-                            || verticalRowListState.layoutInfo.visibleItemsInfo.any { info ->
-                                val key = rows.getOrNull(info.index)?.key ?: return@any false
-                                runCatching { rowFocusRequesters[key]?.requestFocus() }.getOrNull() == true
-                            }
-                        if (!focused) {
-                            val fallback = rows.firstOrNull()?.key?.let { rowFocusRequesters[it] }
-                            runCatching { fallback?.requestFocus() }
-                        }
+                        requestDirectCardFocus()
                     }
                 }
                 .focusGroup()

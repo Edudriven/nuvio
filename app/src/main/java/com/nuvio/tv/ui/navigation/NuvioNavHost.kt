@@ -7,7 +7,11 @@ import com.nuvio.tv.ui.components.canStream
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.R
+import androidx.activity.compose.BackHandler
+import com.nuvio.tv.LocalExitApp
+import com.nuvio.tv.LocalOpenSidebar
 import com.nuvio.tv.LocalRootContentInset
+import com.nuvio.tv.LocalSidebarExpanded
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
@@ -104,9 +108,23 @@ fun NuvioNavHost(
 private fun NavGraphBuilder.rootComposable(
     route: String,
     withInset: Boolean = true,
+    isRootRoute: () -> Boolean = { true },
     content: @Composable (NavBackStackEntry) -> Unit
 ) {
     composable(route) { backStackEntry ->
+        val sidebarExpanded = LocalSidebarExpanded.current
+        val openSidebar = LocalOpenSidebar.current
+        val exitApp = LocalExitApp.current
+        val isRoot = isRootRoute()
+        // Register inside the destination (above NavHost's popBackStack callback in LIFO order,
+        // below screen-level BackHandlers inside content) so Back on Search/Library/Calendar/Settings
+        // opens the sidebar instead of popping straight back to Home.
+        BackHandler(enabled = isRoot && !sidebarExpanded && openSidebar != null) {
+            openSidebar?.invoke()
+        }
+        BackHandler(enabled = isRoot && sidebarExpanded && exitApp != null) {
+            exitApp?.invoke()
+        }
         val inset = if (withInset) LocalRootContentInset.current else 0.dp
         Box(modifier = Modifier.padding(start = inset)) {
             content(backStackEntry)
@@ -1336,7 +1354,7 @@ private fun PlaybackNavHost(
             )
         }
 
-        rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
+        rootComposable(Screen.Discover.route, withInset = discoverIsRoot, isRootRoute = { discoverIsRoot }) {
             DiscoverScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->

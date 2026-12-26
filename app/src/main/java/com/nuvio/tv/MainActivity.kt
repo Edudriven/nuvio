@@ -32,6 +32,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -239,6 +242,8 @@ import kotlinx.coroutines.launch
 val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
 val LocalContentFocusRequester = compositionLocalOf { FocusRequester.Default }
+val LocalOpenSidebar = compositionLocalOf<(() -> Unit)?> { null }
+val LocalExitApp = compositionLocalOf<(() -> Unit)?> { null }
 
 data class SplashBackground(
     val profileColorHex: String? = null,
@@ -2225,10 +2230,23 @@ private fun LegacySidebarScaffold(
                     }
                 }
         ) {
+            val openSidebarFromBack: () -> Unit = {
+                if (!longPressBackHeld.value) {
+                    pendingSidebarFocusRequest = true
+                    drawerState.setValue(DrawerValue.Open)
+                }
+            }
+            val exitAppFromBack: () -> Unit = {
+                if (!longPressBackHeld.value) {
+                    onExitApp()
+                }
+            }
             CompositionLocalProvider(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
                 LocalRootContentInset provides rootContentInset,
-                LocalContentFocusRequester provides contentFocusRequester
+                LocalContentFocusRequester provides contentFocusRequester,
+                LocalOpenSidebar provides openSidebarFromBack,
+                LocalExitApp provides exitAppFromBack
             ) {
                 NuvioNavHost(
                     navController = navController,
@@ -2677,14 +2695,29 @@ private fun ModernSidebarScaffold(
                     }
                 }
         ) {
+            val openSidebarFromBack: () -> Unit = {
+                if (!longPressBackHeld.value) {
+                    isSidebarExpanded = true
+                    sidebarCollapsePending = false
+                    pendingSidebarFocusRequest = true
+                }
+            }
+            val exitAppFromBack: () -> Unit = {
+                if (!longPressBackHeld.value) {
+                    onExitApp()
+                }
+            }
             CompositionLocalProvider(
                 LocalSidebarExpanded provides isSidebarExpanded,
-                LocalContentFocusRequester provides contentFocusRequester
+                LocalContentFocusRequester provides contentFocusRequester,
+                LocalOpenSidebar provides openSidebarFromBack,
+                LocalExitApp provides exitAppFromBack
             ) {
                 NuvioNavHost(
                     navController = navController,
                     startDestination = startDestination,
-                    hideBuiltInHeaders = hideBuiltInHeaders
+                    hideBuiltInHeaders = hideBuiltInHeaders,
+                    discoverIsRoot = Screen.Discover.route in rootRoutes
                 )
             }
         }
@@ -2864,10 +2897,16 @@ private fun CollapsedSidebarPill(
     Row(
         modifier = modifier
             .focusProperties { canFocus = false }
-            .clickable(onClick = onExpand)
+            .pointerInput(onExpand) {
+                detectTapGestures { onExpand() }
+            }
             .semantics {
                 role = Role.Button
                 contentDescription = label
+                onClick {
+                    onExpand()
+                    true
+                }
             }
             .padding(horizontal = NuvioTheme.spacing.hairline, vertical = NuvioTheme.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically
